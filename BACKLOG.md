@@ -58,6 +58,31 @@ per host of a block hosting volume (`hosts <volname> <host> weight
 to stronger hosts and none to a host with weight 0. Decided on 2026-11-26 to
 keep the binary AO/ANO model in branch `cockpit-plugin`.
 
+## Security of the RPC of gluster-blockd
+
+Found while reviewing the input checks of gluster-block-apid (2026-11-26),
+not verified by an exploit yet:
+
+- gluster-blockd builds the targetcli commands as `targetcli <<EOF ... EOF`
+  and runs them with popen(): the delimiter is not quoted, the shell
+  expands `$(...)` and backquotes in the text.
+- The names in the RPC structs (block, volume, hosts, prio path, storage)
+  are only checked by the cli, gluster-blockd takes them as they come.
+- The inter-node program GLUSTER_BLOCK on TCP 24010 has no authentication.
+
+Together: whoever reaches port 24010 of a node can likely run commands as
+root through a block name like `x$(cmd)`. To do, in a branch of its own:
+
+1. quote the heredoc delimiter (`<<'EOF'`) everywhere and look for other
+   shell commands built from RPC input (GB_CMD_EXEC_AND_VALIDATE, popen);
+2. check names and addresses in gluster-blockd on every RPC entry, cli and
+   inter-node, with the rules of the cli (a shared validator in utils/);
+3. a functional test that sends such names over RPC to 24010 and checks
+   that they are refused and nothing runs;
+4. README: port 24010 must be reachable only by the nodes of the cluster
+   (firewall), until the inter-node RPC is authenticated (later: TLS or a
+   shared secret between the nodes).
+
 ## Management API and Cockpit (branch `cockpit-plugin`)
 
 Plan: `cockpit/PLAN.md`. Later:

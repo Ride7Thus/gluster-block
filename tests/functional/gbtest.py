@@ -55,6 +55,63 @@ def api(method, path, body=None):
     return r.status, doc, dict(r.getheaders())
 
 
+def raw(data, path=None, timeout=30):
+    """send raw bytes to the API socket: (status or None, headers, body)
+
+    None when the server closed the connection without an answer."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    s.connect(path or API_SOCKET)
+    try:
+        s.sendall(data)
+        try:
+            s.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+        chunks = []
+        while True:
+            try:
+                b = s.recv(65536)
+            except (ConnectionResetError, BrokenPipeError):
+                break
+            if not b:
+                break
+            chunks.append(b)
+    except (ConnectionResetError, BrokenPipeError):
+        chunks = []
+    finally:
+        s.close()
+    resp = b"".join(chunks)
+    if not resp:
+        return None, {}, b""
+    head, _, body = resp.partition(b"\r\n\r\n")
+    lines = head.decode("latin-1").split("\r\n")
+    parts = lines[0].split(" ", 2)
+    try:
+        status = int(parts[1])
+    except (IndexError, ValueError):
+        return None, {}, resp
+    headers = {}
+    for line in lines[1:]:
+        k, _, v = line.partition(":")
+        headers[k.strip().lower()] = v.strip()
+    return status, headers, body
+
+
+def request(method, path, body=b"", headers=None, version="HTTP/1.1"):
+    """bytes of an HTTP request, Connection: close"""
+    if isinstance(body, str):
+        body = body.encode()
+    h = {"Host": "localhost", "Connection": "close"}
+    if body:
+        h["Content-Type"] = "application/json"
+        h["Content-Length"] = str(len(body))
+    h.update(headers or {})
+    text = "%s %s %s\r\n" % (method, path, version)
+    text += "".join("%s: %s\r\n" % (k, v) for k, v in h.items() if v is not None)
+    return text.encode("utf-8", "surrogatepass") + b"\r\n" + body
+
+
 def cli(*args, check=False):
     """(exit code, parsed JSON or text) of gluster-block --json ..."""
     p = subprocess.run(["gluster-block"] + list(args) + ["--json"],

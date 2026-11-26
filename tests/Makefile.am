@@ -11,7 +11,9 @@ RPC_BASELINES = compat/rpc/block-v0.5.27.x compat/rpc/block-v0.5.33.x
 
 FUNCTIONAL = functional/Dockerfile functional/run.sh functional/inside.sh \
              functional/setup.sh functional/targetcli-stub.py \
-             functional/gbtest.py functional/test_api.py
+             functional/gbtest.py functional/test_api.py \
+             functional/test_api_write.py functional/test_api_tls.py \
+             functional/test_api_input.py functional/test_fuzz.py functional/lsan.supp
 
 EXTRA_DIST = compat/rpc-check.sh compat/rpc-check.py $(RPC_BASELINES) \
              compat/json/daemon.schema.json compat/api-check.sh $(FUNCTIONAL)

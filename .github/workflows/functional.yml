@@ -39,7 +39,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      # gluster-block-apid with ASan and UBSan, two minutes of fuzzing
       - name: Run the functional tests
+        env:
+          GB_TEST_SANITIZE: "1"
+          GB_FUZZ_SEC: "120"
         run: tests/functional/run.sh
 
       - name: Upload logs and fixtures

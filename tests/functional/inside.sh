@@ -13,6 +13,7 @@
 
 . /src/tests/functional/setup.sh
 
+rm -f "$GB_TEST_OUT"/sanitizer.* "$GB_TEST_OUT"/fuzz-failures.txt
 setup_all
 
 rc=0
@@ -23,6 +24,16 @@ for t in "${tests[@]}"; do
 	log "$(basename "$t")"
 	python3 -I "$t" -v || rc=1
 done
+
+# stop gluster-block-apid: LeakSanitizer reports at exit
+if pkill -TERM -f '^gluster-block-apid'; then
+	for i in $(seq 1 20); do pgrep -f '^gluster-block-apid' >/dev/null || break; sleep 0.5; done
+fi
+if ls "$GB_TEST_OUT"/sanitizer.* >/dev/null 2>&1; then
+	log "sanitizer reports:"
+	cat "$GB_TEST_OUT"/sanitizer.*
+	rc=1
+fi
 
 cp /var/log/gluster-block/*.log "$GB_TEST_OUT/" 2>/dev/null
 for n in $(seq 2 "$GB_TEST_HOSTS"); do

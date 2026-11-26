@@ -48,8 +48,24 @@ build() {
 		> "$OUT/configure.log" 2>&1 || die "configure, see $OUT/configure.log"
 	make -j"$(nproc)" > "$OUT/make.log" 2>&1 || { grep -E "error|warning" "$OUT/make.log"; die "make"; }
 	make install > "$OUT/install.log" 2>&1 || die "make install"
+	if [ -n "${GB_TEST_SANITIZE:-}" ] && [ -d api ]; then
+		# gluster-block-apid with AddressSanitizer and UndefinedBehaviorSanitizer:
+		# the part that parses what clients send
+		log "gluster-block-apid with ASan and UBSan"
+		SAN="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+		make -C api clean > /dev/null 2>&1
+		make -C api CFLAGS="$SAN -Wall -Werror -Wno-unused-but-set-variable" \
+			LDFLAGS="-fsanitize=address,undefined" > "$OUT/make-san.log" 2>&1 ||
+			{ grep -E "error|warning" "$OUT/make-san.log"; die "sanitizer build"; }
+		install -m 0755 api/gluster-block-apid /usr/sbin/gluster-block-apid
+	fi
 	cd / || exit 1
 }
+
+# reports of the sanitizers go to $OUT/sanitizer.<pid>
+export ASAN_OPTIONS="log_path=$OUT/sanitizer:detect_leaks=1:abort_on_error=0:print_summary=1"
+export UBSAN_OPTIONS="log_path=$OUT/sanitizer:print_stacktrace=1:halt_on_error=1"
+export LSAN_OPTIONS="suppressions=$FT/lsan.supp:print_suppressions=0"
 
 stubs() {
 	install -m 0755 "$FT/targetcli-stub.py" /usr/bin/targetcli
