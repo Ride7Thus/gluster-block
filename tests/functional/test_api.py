@@ -102,6 +102,11 @@ class ApiReadTest(unittest.TestCase):
         self.assertEqual(vols["dv"]["type"], "disperse")
         self.assertFalse(vols["plain"]["block_hosting"])
         self.assertIsNone(vols["plain"]["blocks"])
+        for v in vols.values():
+            # started volumes: their space
+            self.assertGreater(v["size_bytes"], 0, v["name"])
+            self.assertLessEqual(v["free_bytes"], v["size_bytes"], v["name"])
+            self.assertLessEqual(v["used_bytes"], v["size_bytes"], v["name"])
 
         one = self.get("/api/v1/volumes/%s" % VOL, schema="Volume", fixture="volume")
         self.assertEqual(one["name"], VOL)

@@ -46,6 +46,12 @@ jobs:
           GB_FUZZ_SEC: "120"
         run: tests/functional/run.sh
 
+      # the plugin against what this gluster-block-apid really answers
+      - name: Unit tests of the Cockpit plugin on the fixtures
+        env:
+          GB_FIXTURES: /src/build/functional/fixtures
+        run: cockpit/run.sh npm test
+
       - name: Upload logs and fixtures
         if: always()
         uses: actions/upload-artifact@v4

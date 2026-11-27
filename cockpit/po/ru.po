@@ -1,0 +1,428 @@
+# Russian translation of cockpit-gluster-block.
+# Copyright (c) 2026 gluster-block contributors
+# This file is part of gluster-block, licensed GPL-2.0-only OR LGPL-3.0-or-later.
+#
+# Update the template with "cockpit/run.sh npm run pot"; the unit tests
+# fail while a string of the sources has no translation here.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Hosts with an older gluster-blockd: $0"
+msgstr "Хосты со старым gluster-blockd: $0"
+
+msgid "Actions these hosts do not support are not offered. Upgrade them to use all of them."
+msgstr "Действия, которые эти хосты не поддерживают, недоступны. Обновите их, чтобы пользоваться всеми."
+
+msgid "Hosts that do not answer: $0"
+msgstr "Хосты не отвечают: $0"
+
+msgid "Gluster volumes"
+msgstr "Тома Gluster"
+
+msgid "Volume"
+msgstr "Том"
+
+msgid "Block devices"
+msgstr "Блочные устройства"
+
+msgid "Hosts"
+msgstr "Хосты"
+
+msgid "Operations"
+msgstr "Операции"
+
+msgid "gluster-block is not available"
+msgstr "gluster-block недоступен"
+
+msgid "Incompatible gluster-block-api"
+msgstr "Несовместимый gluster-block-api"
+
+msgid "gluster-block-apid speaks API $0, this plugin needs API $1.x. Install versions that match."
+msgstr "gluster-block-apid работает с API $0, этому модулю нужен API $1.x. Установите совместимые версии."
+
+msgid "creating"
+msgstr "создаётся"
+
+msgid "create failed"
+msgstr "создание не удалось"
+
+msgid "IQN"
+msgstr "IQN"
+
+msgid "GBID"
+msgstr "GBID"
+
+msgid "Portals"
+msgstr "Порталы"
+
+msgid "Preallocation"
+msgstr "Предвыделение"
+
+msgid "CHAP"
+msgstr "CHAP"
+
+msgid "enabled, user $0"
+msgstr "включён, пользователь $0"
+
+msgid "disabled"
+msgstr "выключен"
+
+msgid "I/O timeout"
+msgstr "Тайм-аут ввода-вывода"
+
+msgid "$0 s"
+msgstr "$0 с"
+
+msgid "default"
+msgstr "по умолчанию"
+
+msgid "Ring buffer"
+msgstr "Кольцевой буфер"
+
+msgid "$0 MiB"
+msgstr "$0 МиБ"
+
+msgid "Block size"
+msgstr "Размер блока"
+
+msgid "$0 bytes"
+msgstr "$0 байт"
+
+msgid "Resize failed on"
+msgstr "Изменение размера не удалось на"
+
+msgid "No block devices"
+msgstr "Нет блочных устройств"
+
+msgid "Name"
+msgstr "Имя"
+
+msgid "Size"
+msgstr "Размер"
+
+msgid "HA"
+msgstr "HA"
+
+msgid "Prio path"
+msgstr "Основной путь"
+
+msgid "Exported on"
+msgstr "Экспортируется"
+
+msgid "State"
+msgstr "Состояние"
+
+msgid "Details"
+msgstr "Подробности"
+
+msgid "$0 of $1"
+msgstr "$0 из $1"
+
+msgid "$0 failed"
+msgstr "сбоев: $0"
+
+msgid "degraded"
+msgstr "деградирован"
+
+msgid "ok"
+msgstr "здоров"
+
+msgid "Loading"
+msgstr "Загрузка"
+
+msgid "gluster-block-apid does not answer. Install gluster-block-api and run: systemctl enable --now gluster-block-apid"
+msgstr "gluster-block-apid не отвечает. Установите gluster-block-api и выполните: systemctl enable --now gluster-block-apid"
+
+msgid "Managing gluster-block needs administrative access."
+msgstr "Для управления gluster-block нужны права администратора."
+
+msgid "gluster-blockd does not answer on this node: systemctl status gluster-blockd"
+msgstr "gluster-blockd не отвечает на этом узле: systemctl status gluster-blockd"
+
+msgid "gluster-blockd is older than gluster-block-apid: restart or upgrade gluster-blockd."
+msgstr "gluster-blockd старее gluster-block-apid: перезапустите или обновите gluster-blockd."
+
+msgid "Can not get the data"
+msgstr "Не удалось получить данные"
+
+msgid "Refresh failed, the data shown may be old"
+msgstr "Обновление не удалось, данные могут быть устаревшими"
+
+msgid "active"
+msgstr "в работе"
+
+msgid "entering maintenance"
+msgstr "выводится в обслуживание"
+
+msgid "in maintenance"
+msgstr "на обслуживании"
+
+msgid "leaving maintenance"
+msgstr "возвращается из обслуживания"
+
+msgid "up"
+msgstr "работает"
+
+msgid "unreachable"
+msgstr "недоступен"
+
+msgid "old version"
+msgstr "старая версия"
+
+msgid "error"
+msgstr "ошибка"
+
+msgid "unknown"
+msgstr "неизвестно"
+
+msgid "Paths on $0"
+msgstr "Пути на $0"
+
+msgid "Block"
+msgstr "Блок"
+
+msgid "Path"
+msgstr "Путь"
+
+msgid "TPG"
+msgstr "TPG"
+
+msgid "Backstore"
+msgstr "Backstore"
+
+msgid "Initiators"
+msgstr "Инициаторы"
+
+msgid "I/O"
+msgstr "Ввод-вывод"
+
+msgid "Problem"
+msgstr "Проблема"
+
+msgid "prio (active/optimized)"
+msgstr "основной (active/optimized)"
+
+msgid "active/non-optimized"
+msgstr "active/non-optimized"
+
+msgid "$0 enabled"
+msgstr "$0 включена"
+
+msgid "$0 disabled"
+msgstr "$0 выключена"
+
+msgid "loaded"
+msgstr "загружен"
+
+msgid "not loaded"
+msgstr "не загружен"
+
+msgid "$0 cmds, $1 MB read, $2 MB written"
+msgstr "команд: $0, прочитано $1 МБ, записано $2 МБ"
+
+msgid "No hosts"
+msgstr "Нет хостов"
+
+msgid "Host"
+msgstr "Хост"
+
+msgid "gluster-blockd"
+msgstr "gluster-blockd"
+
+msgid "tcmu-runner"
+msgstr "tcmu-runner"
+
+msgid "Maintenance"
+msgstr "Обслуживание"
+
+msgid "Blocks"
+msgstr "Блоки"
+
+msgid "Prio paths"
+msgstr "Основные пути"
+
+msgid "Problems"
+msgstr "Проблемы"
+
+msgid "Some hosts or paths of this volume have problems"
+msgstr "У некоторых хостов или путей этого тома есть проблемы"
+
+msgid "Paths"
+msgstr "Пути"
+
+msgid "$0 exported, $1 loaded, $2 enabled"
+msgstr "экспорт: $0, загружено: $1, включено: $2"
+
+msgid "running"
+msgstr "выполняется"
+
+msgid "succeeded"
+msgstr "выполнена"
+
+msgid "failed"
+msgstr "ошибка"
+
+msgid "interrupted"
+msgstr "прервана"
+
+msgid "$0% — $1 left"
+msgstr "$0% — осталось $1"
+
+msgid "error $0"
+msgstr "ошибка $0"
+
+msgid "Operation"
+msgstr "Операция"
+
+msgid "Phase"
+msgstr "Фаза"
+
+msgid "Node"
+msgstr "Узел"
+
+msgid "Allocated"
+msgstr "Выделено"
+
+msgid "Started"
+msgstr "Начата"
+
+msgid "Duration"
+msgstr "Длительность"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Running operation"
+msgstr "Текущая операция"
+
+msgid "Last operation"
+msgstr "Последняя операция"
+
+msgid "No operations yet"
+msgstr "Операций ещё не было"
+
+msgid "$0 min $1 s"
+msgstr "$0 мин $1 с"
+
+msgid "$0 h $1 min"
+msgstr "$0 ч $1 мин"
+
+msgid "Type"
+msgstr "Тип"
+
+msgid "Status"
+msgstr "Статус"
+
+msgid "Bricks"
+msgstr "Бриков"
+
+msgid "none"
+msgstr "отсутствуют"
+
+msgid "prio path (active/optimized)"
+msgstr "основной путь (active/optimized)"
+
+msgid "Paths of $0"
+msgstr "Пути $0"
+
+msgid "Commands"
+msgstr "Команд"
+
+msgid "Read"
+msgstr "Прочитано"
+
+msgid "Written"
+msgstr "Записано"
+
+msgid "active/optimized (prio)"
+msgstr "active/optimized (основной)"
+
+msgid "no path"
+msgstr "нет пути"
+
+msgid "host does not answer"
+msgstr "хост не отвечает"
+
+msgid "Target IQN"
+msgstr "IQN target"
+
+msgid "none logged in"
+msgstr "никто не подключён"
+
+msgid "The paths and I/O counters of the hosts are not available"
+msgstr "Пути и счётчики ввода-вывода хостов недоступны"
+
+msgid "read $0, written $1"
+msgstr "прочитано $0, записано $1"
+
+msgid "$0 free of $1"
+msgstr "доступно $0 из $1"
+
+msgid "Space"
+msgstr "Место"
+
+msgid "I/O per path"
+msgstr "Ввод-вывод по путям"
+
+msgid "prio"
+msgstr "основной"
+
+msgid "read $0"
+msgstr "прочитано $0"
+
+msgid "written $0"
+msgstr "записано $0"
+
+msgid "the host does not answer"
+msgstr "хост не отвечает"
+
+msgid "I/O since the targets were set up:"
+msgstr "Ввод-вывод с момента настройки target:"
+
+msgid "$0% used"
+msgstr "занято $0%"
+
+msgid "Space, show as text"
+msgstr "Место, показать текстом"
+
+msgid "Space, show as bars"
+msgstr "Место, показать графиком"
+
+msgid "Throughput"
+msgstr "Скорость"
+
+msgid "now: read $0, written $1"
+msgstr "сейчас: чтение $0, запись $1"
+
+msgid "now: $0, read $1, written $2"
+msgstr "сейчас: $0, чтение $1, запись $2"
+
+msgid "$0 cmds/s"
+msgstr "$0 команд/с"
+
+msgid "I/O, show as numbers"
+msgstr "Ввод-вывод, показать числами"
+
+msgid "I/O, show as charts"
+msgstr "Ввод-вывод, показать графиком"
+
+msgid "$0 MB/s"
+msgstr "$0 МБ/с"
+
+msgid "Collecting samples: the throughput shows after a few refreshes."
+msgstr "Собираются замеры: скорость появится после нескольких обновлений."
+
+msgid "started"
+msgstr "запущен"
+
+msgid "stopped"
+msgstr "остановлен"
+
+msgid "created"
+msgstr "создан"
+
+msgid "down"
+msgstr "остановлен"

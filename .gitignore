@@ -8,6 +8,7 @@ depcomp
 install-sh
 ltmain.sh
 Makefile
+!/cockpit/Makefile
 Makefile.in
 missing
 .deps

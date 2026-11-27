@@ -586,7 +586,8 @@ components:
 
     Volume:
       type: object
-      required: [name, type, status, brick_count, bricks, block_hosting, blocks, error]
+      required: [name, type, status, brick_count, bricks, block_hosting, blocks,
+                 size_bytes, used_bytes, free_bytes, error]
       properties:
         name: {type: string}
         type:
@@ -612,6 +613,20 @@ components:
           type: integer
           nullable: true
           description: number of block devices when it hosts blocks
+        size_bytes:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            space of the volume as clients see it (statvfs; a dispersed
+            volume without its redundancy), null when it is not started or
+            not reachable
+        used_bytes: {type: integer, format: int64, nullable: true}
+        free_bytes:
+          type: integer
+          format: int64
+          nullable: true
+          description: what new blocks and growing ones may still take
         error: {type: string, nullable: true}
 
     VolumeList:

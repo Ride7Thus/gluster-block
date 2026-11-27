@@ -69,6 +69,9 @@
               "BRICKS": {"$ref": "#/definitions/strings"},
               "BLOCK-HOSTING": {"type": ["boolean", "null"]},
               "BLOCKS": {"type": "integer"},
+              "SIZE-BYTES": {"type": "integer"},
+              "USED-BYTES": {"type": "integer"},
+              "FREE-BYTES": {"type": "integer"},
               "ERROR": {"type": "string"}
             }
           }

@@ -166,8 +166,9 @@ commands:
         tcmu-runner check. Runs in background.
 
   volumes
-        gluster volumes of the cluster: type, status, bricks and the
-        number of block devices of the volumes that host them.
+        gluster volumes of the cluster: type, status, size, free space,
+        bricks and the number of block devices of the volumes that
+        host them.
 
   version [<volname>]
         alone the version of the cli; with --json* or a volume the
@@ -529,15 +530,17 @@ RESULT: SUCCESS
 ##### Volumes and versions
 
 `volumes` lists the gluster volumes with their type, status and bricks; for
-the started ones it tells whether they host block devices and how many. A
+the started ones it tells their size and free space (as clients see it, a
+dispersed volume without its redundancy) and whether they host block devices
+and how many. A
 volume hosts blocks once the first block is created on it: only `create`
 makes the metadata, `list` and `hosts` show nothing on another volume and
 the other commands answer that the block does not exist.
 <pre>
 <b># gluster-block volumes</b>
-VOLUME                   TYPE                     STATUS   BLOCKS   BRICKS
-hosting-volume           Replicate                Started  2        1 x 3 = 3
-ec-volume                Disperse                 Started  -        1 x (2 + 1) = 3
+VOLUME                   TYPE                     STATUS   BLOCKS   SIZE         FREE         BRICKS
+hosting-volume           Replicate                Started  2        1.0 TiB      620.5 GiB    1 x 3 = 3
+ec-volume                Disperse                 Started  -        2.0 TiB      2.0 TiB      1 x (2 + 1) = 3
 </pre>
 
 `version` alone prints the version of the cli. With a volume (or `--json`) it
@@ -639,6 +642,38 @@ connections of one client and closes idle ones after 60 seconds.
 
 <b>NOTE:</b> the inter-node RPC of gluster-blockd (TCP 24010) has no
 authentication; let only the nodes of the cluster reach it (see BACKLOG.md).
+
+### Cockpit plugin
+
+`cockpit-gluster-block` (EL, noarch) adds "Gluster Block" to Cockpit: the
+gluster volumes, the block devices of a volume, its hosts with the paths of
+every block (prio path = active/optimized), and the running or last long
+operation with its progress. It talks to gluster-block-apid on the node
+through the Cockpit bridge as superuser (administrative access). Changes
+(create, resize, delete, prio paths, maintenance) come in the next versions.
+<pre>
+<b># dnf install cockpit-gluster-block gluster-block-api</b>
+<b># systemctl enable --now gluster-block-apid cockpit.socket</b>
+</pre>
+
+Development, in [cockpit/](cockpit/); node runs in containers only
+(`cockpit/run.sh`), nothing is installed on the machine:
+
+| | |
+|---|---|
+| `make -C cockpit` | build `cockpit/dist/` |
+| `make -C cockpit check` | lint, unit tests: the mock apid against `docs/api/openapi.yaml`, complete translations |
+| `make -C cockpit dev` | the plugin without Cockpit on the mock apid, http://localhost:8080, a bar to pick the scenario, the language and the theme |
+| `make -C cockpit devel-container` | real Cockpit (systemd, privileged container) with the mock apid, http://localhost:9090/gluster-block, admin / admin, administrative access through sudo; `GB_SCENARIO=host-down` and so on |
+| `make -C cockpit devel-install` | on a node: use `cockpit/dist` instead of the package (`devel-uninstall` undoes it) |
+| `make -C cockpit watch RSYNC=node1` | rebuild on changes and copy to node1 |
+| `make -C cockpit screenshots` | every page in every scenario into `cockpit/test-results/screenshots/` (CI keeps them per pull request) |
+| `make -C cockpit rpm` | `build/cockpit/rpms/cockpit-gluster-block-*.noarch.rpm` |
+
+Scenarios of the mock: healthy, big (500 blocks, 8 hosts), host-down,
+maintenance, mixed-versions (a host with an old gluster-blockd), errors,
+slow, apid-down. Translations are in `cockpit/po/` (`make -C cockpit pot`
+updates the template).
 
 A restarted gluster-blockd of an older version is refused with 503
 `daemon_incompatible` until it is upgraded: both come from the same build,

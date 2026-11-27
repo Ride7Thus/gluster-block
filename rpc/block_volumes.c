@@ -19,6 +19,7 @@
 
 # include  "block_common.h"
 
+# include  <sys/statvfs.h>
 # include  <sys/wait.h>
 
 
@@ -35,6 +36,10 @@ typedef struct gbVolume {
   size_t  nbricks;
   int     hosting;               /* 1 yes, 0 no, -1 unknown */
   size_t  nblocks;
+  bool    spaceKnown;            /* statvfs of the volume answered */
+  unsigned long long size;       /* bytes */
+  unsigned long long used;
+  unsigned long long avail;      /* free for files of unprivileged users */
   char    error[256];
 } gbVolume;
 
@@ -169,6 +174,7 @@ gbVolumeProbe(gbVolume *v)
   struct glfs *glfs;
   struct glfs_fd *dfd;
   struct dirent *entry;
+  struct statvfs sv;
   int errCode = 0;
   char *errMsg = NULL;
 
@@ -183,6 +189,14 @@ gbVolumeProbe(gbVolume *v)
              errMsg ? errMsg : "can not connect to the volume");
     GB_FREE(errMsg);
     return;
+  }
+
+  /* space of the volume as clients see it (dispersed: without redundancy) */
+  if (!glfs_statvfs(glfs, "/", &sv) && sv.f_frsize) {
+    v->size = (unsigned long long)sv.f_blocks * sv.f_frsize;
+    v->used = (unsigned long long)(sv.f_blocks - sv.f_bfree) * sv.f_frsize;
+    v->avail = (unsigned long long)sv.f_bavail * sv.f_frsize;
+    v->spaceKnown = true;
   }
 
   dfd = glfs_opendir(glfs, GB_METADIR);
@@ -233,6 +247,11 @@ gbVolumesFormatJson(blockVolumesCli *blk, gbVolume *vols, size_t n,
       json_object_object_add(jv, "BLOCKS",
                              json_object_new_int64(vols[i].nblocks));
     }
+    if (vols[i].spaceKnown) {
+      json_object_object_add(jv, "SIZE-BYTES", json_object_new_int64(vols[i].size));
+      json_object_object_add(jv, "USED-BYTES", json_object_new_int64(vols[i].used));
+      json_object_object_add(jv, "FREE-BYTES", json_object_new_int64(vols[i].avail));
+    }
     json_object_object_add(jv, "ERROR", GB_JSON_OBJ_TO_STR(vols[i].error));
     json_object_array_add(ja, jv);
   }
@@ -254,22 +273,32 @@ gbVolumesFormatPlain(gbVolume *vols, size_t n, blockResponse *reply)
   size_t i;
 
 
-  if (GB_ASPRINTF(&out, "%-24s %-24s %-8s %-8s %s\n", "VOLUME", "TYPE",
-                  "STATUS", "BLOCKS", "BRICKS") == -1) {
+  if (GB_ASPRINTF(&out, "%-24s %-24s %-8s %-8s %-12s %-12s %s\n", "VOLUME",
+                  "TYPE", "STATUS", "BLOCKS", "SIZE", "FREE", "BRICKS") == -1) {
     return -1;
   }
   for (i = 0; i < n; i++) {
     char blocks[32];
+    char *size = NULL, *avail = NULL;
+    int ret;
 
     if (vols[i].hosting > 0) {
       snprintf(blocks, sizeof(blocks), "%zu", vols[i].nblocks);
     } else {
       snprintf(blocks, sizeof(blocks), "%s", vols[i].hosting ? "?" : "-");
     }
-    if (GB_ASPRINTF(&tmp, "%s%-24s %-24s %-8s %-8s %s%s%s\n", out,
-                    vols[i].name, vols[i].type, vols[i].status, blocks,
-                    vols[i].bricks_count, vols[i].error[0] ? "  " : "",
-                    vols[i].error) == -1) {
+    if (vols[i].spaceKnown) {
+      size = glusterBlockFormatSize("mgmt", vols[i].size);
+      avail = glusterBlockFormatSize("mgmt", vols[i].avail);
+    }
+    ret = GB_ASPRINTF(&tmp, "%s%-24s %-24s %-8s %-8s %-12s %-12s %s%s%s\n", out,
+                      vols[i].name, vols[i].type, vols[i].status, blocks,
+                      size ? size : "-", avail ? avail : "-",
+                      vols[i].bricks_count, vols[i].error[0] ? "  " : "",
+                      vols[i].error);
+    GB_FREE(size);
+    GB_FREE(avail);
+    if (ret == -1) {
       GB_FREE(out);
       return -1;
     }

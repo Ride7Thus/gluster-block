@@ -1,0 +1,23 @@
+{
+    "version": 0,
+    "requires": {
+        "cockpit": "264"
+    },
+    "menu": {
+        "index": {
+            "label": "Gluster Block",
+            "order": 55,
+            "docs": [
+                {
+                    "label": "gluster-block",
+                    "url": "https://github.com/Ride7Thus/gluster-block"
+                }
+            ],
+            "keywords": [
+                {
+                    "matches": ["gluster", "block", "iscsi", "lun", "tcmu", "multipath", "maintenance"]
+                }
+            ]
+        }
+    }
+}

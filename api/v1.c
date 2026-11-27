@@ -399,6 +399,9 @@ apiV1Volume(json_object *v)
   json_object_object_add(o, "block_hosting",
                          hosting ? json_object_new_boolean(json_object_get_boolean(hosting)) : NULL);
   json_object_object_add(o, "blocks", apiIntOrNull(v, "BLOCKS", false));
+  json_object_object_add(o, "size_bytes", apiIntOrNull(v, "SIZE-BYTES", false));
+  json_object_object_add(o, "used_bytes", apiIntOrNull(v, "USED-BYTES", false));
+  json_object_object_add(o, "free_bytes", apiIntOrNull(v, "FREE-BYTES", false));
   json_object_object_add(o, "error", apiStrOrNull(apiJsonStr(v, "ERROR")));
   return o;
 }
