@@ -217,6 +217,11 @@ class ApiWriteTest(unittest.TestCase):
                                status=200, schema="HostDetail")
         self.assertEqual(h["maintenance"], "maintenance")
         self.assertEqual(h["prio_paths"], 0)
+        # a refusal of the daemon is no busy volume: 409 refused with the reason
+        code, doc, _ = self.call("PATCH", blocks_url() + "/w1", {"prio_path": HOSTS[-1]},
+                                 status=409, fixture="error-refused")
+        self.assertEqual(doc["error"]["code"], "refused")
+        self.assertIn("maintenance", doc["error"]["message"])
 
         self.accepted("POST", url, {"action": "stop", "rebalance": True})
         code, h, _ = self.call("GET", "/api/v1/volumes/%s/hosts/%s" % (VOL, HOSTS[-1]),

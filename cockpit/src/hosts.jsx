@@ -9,14 +9,16 @@
 import React, { useState } from "react";
 import { Alert, Button, EmptyState, EmptyStateHeader, Label } from "@patternfly/react-core";
 import { ExchangeAltIcon } from "@patternfly/react-icons";
-import { ExpandableRowContent, Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
+import { ActionsColumn, ExpandableRowContent, Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 
 import { api } from "./api.js";
 import { IoLegend, Sparkline } from "./charts.jsx";
 import { ErrorState, Loading, StaleAlert, StateLabel } from "./common.jsx";
+import { MaintenanceDialog } from "./hostdialogs.jsx";
 import { usePoll, useStoredToggle } from "./hooks.js";
 import { useIoHistory } from "./iohistory.js";
-import { _, format } from "./util.js";
+import { BusyNote, useVolumeOps } from "./operations.jsx";
+import { _, format, hasFeature } from "./util.js";
 
 const MAINTENANCE = {
     active: _("active"),
@@ -112,11 +114,27 @@ function HostBlocks({ volume, host, samples }) {
     );
 }
 
-export function HostsTab({ volume }) {
-    const { data, error, loading } = usePoll(() => api.hosts(volume), [volume]);
+/*
+ * @version: /version of the volume, what all its hosts support; the
+ * actions they do not support are not offered.
+ */
+export function HostsTab({ volume, version }) {
+    const { data, error, loading, reload } = usePoll(() => api.hosts(volume), [volume]);
+    const { busyText, reload: reloadOps } = useVolumeOps(volume);
     const [expanded, setExpanded] = useState({});
+    const [dialog, setDialog] = useState(null);
     /* the throughput of each host (the sums of its paths), more often while a host is open */
     const { history } = useIoHistory(volume, Object.values(expanded).some(Boolean));
+
+    const can = { maintenance: hasFeature(version, "host_maintenance") };
+    const changed = () => {
+        reload();
+        reloadOps();
+    };
+    const close = () => {
+        setDialog(null);
+        changed();
+    };
 
     if (!data && loading)
         return <Loading />;
@@ -127,21 +145,38 @@ export function HostsTab({ volume }) {
 
     const cols = [_("Host"), _("gluster-blockd"), _("tcmu-runner"), _("Maintenance"),
                   _("Blocks"), _("Prio paths"), _("I/O"), _("Problems")];
-
+    const busyTip = busyText ? { tooltipProps: { content: busyText }, isAriaDisabled: true } : {};
+    const actions = h => {
+        if (!can.maintenance)
+            return [];
+        const start = { title: _("Start maintenance"), onClick: () => setDialog({ kind: "start", host: h }), ...busyTip };
+        const stop = { title: _("Stop maintenance"), onClick: () => setDialog({ kind: "stop", host: h }), ...busyTip };
+        /* entering: the start may be run again, or given up */
+        return h.maintenance === "active" ? [start]
+            : h.maintenance === "entering" ? [start, stop]
+                : h.maintenance === "maintenance" ? [stop] : [];
+    };
     return (
         <>
             <StaleAlert error={error} />
             {!data.healthy &&
                 <Alert isInline variant="warning" className="pf-v5-u-mb-md"
                        title={_("Some hosts or paths of this volume have problems")} />}
-            <div className="pf-v5-u-display-flex pf-v5-u-justify-content-flex-end pf-v5-u-mb-sm">
+            <div className="pf-v5-u-display-flex pf-v5-u-justify-content-space-between pf-v5-u-align-items-center pf-v5-u-mb-sm">
+                <div className="pf-v5-u-display-flex pf-v5-u-align-items-center">
+                    <BusyNote volume={volume} text={busyText} />
+                </div>
                 <IoLegend />
             </div>
+            {(dialog?.kind === "start" || dialog?.kind === "stop") &&
+                <MaintenanceDialog volume={volume} host={dialog.host} action={dialog.kind}
+                                   onClose={close} onStarted={changed} />}
             <Table aria-label={_("Hosts")} variant="compact">
                 <Thead>
                     <Tr>
                         <Th screenReaderText={_("Paths")} />
                         {cols.map(c => <Th key={c} modifier="wrap">{c}</Th>)}
+                        <Th screenReaderText={_("Actions")} />
                     </Tr>
                 </Thead>
                 {data.hosts.map((h, i) => {
@@ -175,9 +210,12 @@ export function HostsTab({ volume }) {
                                         ? <ul className="gb-problems">{h.problems.map(p => <li key={p}>{p}</li>)}</ul>
                                         : "—"}
                                 </Td>
+                                <Td isActionCell>
+                                    {actions(h).length > 0 && <ActionsColumn items={actions(h)} />}
+                                </Td>
                             </Tr>
                             <Tr isExpanded={open}>
-                                <Td colSpan={9}>
+                                <Td colSpan={10}>
                                     <ExpandableRowContent>
                                         {open && <HostBlocks volume={volume} host={h.host}
                                                              samples={history.paths[h.host]} />}

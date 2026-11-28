@@ -26,7 +26,7 @@
 # include  <json-c/json.h>
 
 
-# define  API_VERSION          "1.1"
+# define  API_VERSION          "1.2"
 # define  API_PREFIX           "/api/v1"
 
 # define  API_SOCKET_DEF       "/run/gluster-block/api.sock"

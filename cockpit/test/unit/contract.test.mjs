@@ -54,8 +54,14 @@ test("scenarios have what their names say", () => {
 });
 
 /* the schema of the answer of a change */
-function changeSchema(status) {
-    return status >= 400 ? "Error" : status === 202 ? "OperationAccepted" : status === 200 ? "Block" : null;
+function changeSchema(url, status) {
+    if (status >= 400)
+        return "Error";
+    if (status === 202)
+        return "OperationAccepted";
+    if (status === 200)
+        return url.includes("/rebalance") ? "RebalancePlan" : "Block";
+    return null;
 }
 
 for (const name of Object.keys(SCENARIOS).filter(s => s !== "apid-down")) {
@@ -67,7 +73,7 @@ for (const name of Object.keys(SCENARIOS).filter(s => s !== "apid-down")) {
         const send = (t, method, url, body) => {
             const { segs, query } = parse(url);
             const a = write(at(t), changes, method, segs, query, body);
-            const schema = changeSchema(a.status);
+            const schema = changeSchema(url, a.status);
             if (schema)
                 assert.equal(validate(a.body, schema), null, `${name} ${method} ${url} (${a.status})`);
             else
@@ -135,6 +141,63 @@ for (const name of Object.keys(SCENARIOS).filter(s => s !== "apid-down")) {
             assert.equal(send(200, "DELETE", `${blocks}/${b}`).body.error.code, "host_unreachable");
             assert.equal(send(200, "DELETE", `${blocks}/${b}?force=1`).status, 202);
         }
+
+        /* prio path, rebalance, maintenance */
+        const t = 300;
+        const rebalance = "/api/v1/volumes/vmstore/rebalance";
+        const plan = send(t, "POST", rebalance, { dry_run: true });
+        assert.equal(plan.status, 200);
+        assert.equal(plan.body.dry_run, true);
+        if (name === "host-down") {
+            const dead = c.hosts.find(h => h.daemon === "unreachable").host;
+            assert.ok(!(dead in plan.body.prio_paths), "a host that does not answer is left out");
+        }
+        const counts = Object.values(plan.body.prio_paths);
+        if (name !== "host-down")
+            assert.ok(Math.max(...counts) - Math.min(...counts) <= 2, `${name}: levelled ${counts}`);
+        assert.equal(send(t, "POST", rebalance, { dryrun: true }).status, 400);
+
+        const b0 = at(t).blocks.find(b => b.hosts.length > 1 && b.hosts.every(h => c.hosts.find(x => x.host === h).daemon === "up"));
+        if (b0) {
+            const other = b0.hosts.find(h => h !== b0.prio && at(t).hosts.find(x => x.host === h).maintenance === "active");
+            if (other) {
+                const moved = send(t, "PATCH", `${blocks}/${b0.name}`, { prio_path: other });
+                assert.equal(moved.status, 200);
+                assert.equal(moved.body.prio_path, other);
+            }
+        }
+        assert.equal(send(t, "PATCH", `${blocks}/${at(t).blocks[0].name}`, { prio_path: "10.9.9.9" }).status, 400);
+
+        const maint = host => `/api/v1/volumes/vmstore/hosts/${host}/maintenance`;
+        const last = c.hosts[c.hosts.length - 1];
+        if (last.daemon === "up" && last.maintenance === "active") {
+            assert.equal(send(t, "POST", maint(last.host), { action: "start", rebalance: true }).status, 400);
+            const start = send(t, "POST", maint(last.host), { action: "start" });
+            assert.equal(start.status, 202, JSON.stringify(start.body));
+            const during = answer(at(t + 2), parse(`/api/v1/volumes/vmstore/hosts/${last.host}`).segs).body;
+            assert.equal(during.maintenance, "entering");
+            const after = answer(at(t + 60), parse(`/api/v1/volumes/vmstore/hosts/${last.host}`).segs).body;
+            assert.equal(after.maintenance, "maintenance");
+            assert.equal(after.prio_paths, 0);
+            const mine = at(t + 60).blocks.find(b => b.hosts.includes(last.host) && b.hosts.length > 1);
+            if (mine) {
+                const refused = send(t + 60, "PATCH", `${blocks}/${mine.name}`, { prio_path: last.host });
+                assert.equal(refused.body.error.code, "refused");
+            }
+            assert.equal(send(t + 60, "POST", maint(last.host), { action: "stop", rebalance: true }).status, 202);
+            const back = answer(at(t + 120), parse(`/api/v1/volumes/vmstore/hosts/${last.host}`).segs).body;
+            assert.equal(back.maintenance, "active");
+        }
+        /* a block with this host only: refused, force asks first */
+        const lone = at(t + 120).blocks.find(b => b.hosts.length === 1);
+        if (lone && c.hosts.find(h => h.host === lone.hosts[0]).daemon === "up") {
+            const h = lone.hosts[0];
+            assert.equal(send(t + 120, "POST", maint(h), { action: "start" }).body.error.code, "refused");
+            const ask = send(t + 120, "POST", maint(h), { action: "start", force: true });
+            assert.equal(ask.body.error.code, "confirm_required");
+            assert.match(ask.body.error.message, /last working path/);
+        }
+        assert.equal(send(t + 120, "POST", maint(c.hosts[0].host), { action: "stop" }).body.error.code, "refused");
     });
 }
 

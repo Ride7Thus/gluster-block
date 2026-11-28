@@ -116,13 +116,20 @@ for (const run of RUNS) {
 /* another operation runs on the volume: the changes wait */
 test("dialogs busy volume", async ({ page, context }) => {
     const errors = [];
-    const run = { scenario: "maintenance", lang: "en", theme: "light" };
+    const run = { scenario: "wide", lang: "en", theme: "light" };
     await setup(page, context, run, errors);
-    await page.goto(`/gluster-block/index.html?scenario=${run.scenario}&session=busy#/vmstore`);
+    await page.goto(`/gluster-block/index.html?scenario=${run.scenario}&session=busy-${Date.now()}#/vmstore`);
     await expect(page.locator("#gb-create-block")).toBeVisible({ timeout: 10000 });
+    /* a full create takes a while */
+    await page.locator("#gb-create-block").click();
+    await page.locator("#gb-create-name").fill("long-one");
+    await page.locator("#gb-create-size").fill("100");
+    await go(page).click();
+    await expect(modal(page).locator(".pf-v5-c-progress")).toBeVisible();
+    await modal(page).locator(".pf-v5-c-modal-box__footer button").first().click();
     await expect(page.locator("#gb-create-block")).toHaveAttribute("aria-disabled", "true", { timeout: 10000 });
     await page.locator("#gb-create-block").hover();
     await expect(page.locator(".pf-v5-c-tooltip")).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/maintenance-en-light-busy.png`, fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/wide-en-light-busy.png`, fullPage: true });
     expect(errors).toEqual([]);
 });

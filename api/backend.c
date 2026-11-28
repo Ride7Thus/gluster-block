@@ -465,6 +465,16 @@ apiCallFailed(apiCall *c, apiResponse *resp)
           "of gluster-blockd";
   }
   status = apiErrnoStatus(err, &code);
+  /*
+   * EBUSY is the lock of the volume ("Volume X is busy ...", wait for the
+   * operation) or a refusal of the daemon (a host in maintenance, a block
+   * would lose its last working path, tcmu-runner stopped, storage in use):
+   * waiting does not help there, the message says what to do.
+   */
+  if (err == EBUSY && !(!strncmp(msg, "Volume ", 7) && strstr(msg, " is busy"))) {
+    status = MHD_HTTP_CONFLICT;
+    code = "refused";
+  }
   apiError(resp, status, code, err == API_GB_DEFAULT_ERRCODE ? 0 : err, "%s", msg);
   /* strip the trailing newline of plain output */
   if (resp->body) {

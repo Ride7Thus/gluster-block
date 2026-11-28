@@ -5,10 +5,12 @@
  * The running or the last long operation of a volume: only one runs at a time.
  */
 
+/* global cockpit */
+
 import React from "react";
 import {
-    Alert, Card, CardBody, CardTitle, DescriptionList, DescriptionListDescription,
-    DescriptionListGroup, DescriptionListTerm, EmptyState, EmptyStateHeader, Progress,
+    Alert, Button, Card, CardBody, CardTitle, DescriptionList, DescriptionListDescription,
+    DescriptionListGroup, DescriptionListTerm, EmptyState, EmptyStateHeader, Progress, Tooltip,
 } from "@patternfly/react-core";
 
 import { api } from "./api.js";
@@ -36,6 +38,36 @@ const NAMES = {
 export function operationText(op) {
     const name = NAMES[op.operation] || op.operation || "?";
     return op.block ? `${name} ${op.block}` : name;
+}
+
+/*
+ * The operation that runs on @volume now (polled every 3 s): changes wait
+ * for it. busyText says which, for the disabled buttons.
+ */
+export function useVolumeOps(volume) {
+    const { data, reload } = usePoll(() => api.operations(volume), [volume], 3000);
+    const current = data?.current || null;
+    const busyText = current ? format(_("Another operation runs on this volume: $0"), operationText(current)) : null;
+    return { current, busyText, reload };
+}
+
+/* @node with @text as tooltip while there is one (an empty tooltip stays stuck on focus) */
+export function WaitTip({ text, children }) {
+    return text ? <Tooltip content={text}>{children}</Tooltip> : children;
+}
+
+/* next to the buttons that wait: what runs, a link to it */
+export function BusyNote({ volume, text }) {
+    if (!text)
+        return null;
+    return (
+        <span className="pf-v5-u-ml-md pf-v5-u-color-200 pf-v5-u-font-size-sm">
+            {text}{" — "}
+            <Button variant="link" isInline onClick={() => cockpit.location.go([volume], { tab: "operations" })}>
+                {_("Operations")}
+            </Button>
+        </span>
+    );
 }
 
 export function OperationCard({ op, title }) {

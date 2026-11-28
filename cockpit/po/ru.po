@@ -660,3 +660,173 @@ msgstr "На них target этого блока не удаляется: оши
 
 msgid "Type $0 to confirm"
 msgstr "Введите $0 для подтверждения"
+
+msgid "gluster-blockd refuses it"
+msgstr "gluster-blockd отказывает"
+
+msgid "Prio path of $0"
+msgstr "Основной путь $0"
+
+msgid "The prio path of $0 is $1 now"
+msgstr "Основной путь $0 теперь $1"
+
+msgid "The initiators switch at their next path check."
+msgstr "Инициаторы переключатся при следующей проверке путей."
+
+msgid "prio path now"
+msgstr "сейчас основной"
+
+msgid "does not answer"
+msgstr "не отвечает"
+
+msgid "Move prio path"
+msgstr "Перенести основной путь"
+
+msgid "The host of the prio path gets the active/optimized ALUA state, the others active/non-optimized."
+msgstr "Хост основного пути получает ALUA-состояние active/optimized, остальные — active/non-optimized."
+
+msgid "Skip the hosts that do not answer: $0"
+msgstr "Пропустить неотвечающие хосты: $0"
+
+msgid "Reload the block there once they are back."
+msgstr "Когда они вернутся, выполните на них reload блока."
+
+msgid "Rebalance prio paths"
+msgstr "Перебалансировать основные пути"
+
+msgid "Rebalancing prio paths"
+msgstr "Перебалансировка основных путей"
+
+msgid "$0 prio paths moved"
+msgstr "Перенесено основных путей: $0"
+
+msgid "Move $0 prio paths"
+msgstr "Перенести основные пути ($0)"
+
+msgid "The prio paths are spread evenly: nothing to move."
+msgstr "Основные пути распределены равномерно: переносить нечего."
+
+msgid "Prio paths on hosts that do not answer move first, then they are levelled. A block moves only to one of its own hosts."
+msgstr "Сначала переносятся основные пути с неотвечающих хостов, затем они выравниваются. Блок переносится только на один из своих хостов."
+
+msgid "Moves"
+msgstr "Переносы"
+
+msgid "From"
+msgstr "Откуда"
+
+msgid "To"
+msgstr "Куда"
+
+msgid "Prio paths per host"
+msgstr "Основные пути по хостам"
+
+msgid "Prio paths now"
+msgstr "Сейчас"
+
+msgid "After"
+msgstr "После"
+
+msgid "Left out (in maintenance or not answering): $0"
+msgstr "Не участвуют (на обслуживании или не отвечают): $0"
+
+msgid "Force maintenance of $0"
+msgstr "Принудительное обслуживание $0"
+
+msgid "Start anyway"
+msgstr "Всё равно начать"
+
+msgid "Start maintenance of $0"
+msgstr "Вывести $0 в обслуживание"
+
+msgid "Stop maintenance of $0"
+msgstr "Вернуть $0 из обслуживания"
+
+msgid "$0 enters maintenance"
+msgstr "$0 выводится в обслуживание"
+
+msgid "$0 leaves maintenance"
+msgstr "$0 возвращается из обслуживания"
+
+msgid "$0 is in maintenance"
+msgstr "$0 на обслуживании"
+
+msgid "$0 is back in service"
+msgstr "$0 снова в работе"
+
+msgid "Its TPGs are disabled, also after a reboot. Do the work, then stop the maintenance."
+msgstr "Его TPG выключены, в том числе после перезагрузки. Выполните работы, затем верните хост из обслуживания."
+
+msgid "Its TPGs are enabled, the initiators use its paths again."
+msgstr "Его TPG включены, инициаторы снова используют его пути."
+
+msgid "Start maintenance"
+msgstr "Вывести в обслуживание"
+
+msgid "Stop maintenance"
+msgstr "Вернуть из обслуживания"
+
+msgid "Force skips this check, gluster-blockd then shows what it skips and asks first."
+msgstr "Принудительный режим пропускает эту проверку; gluster-blockd сначала покажет, что будет пропущено, и спросит подтверждение."
+
+msgid "Only for the block devices of volume $0, do it for every volume the host serves."
+msgstr "Только для блочных устройств тома $0 — повторите для каждого тома, который обслуживает хост."
+
+msgid "The prio paths of $0 move to the other hosts of each block ($1 now)."
+msgstr "Основные пути $0 переносятся на другие хосты каждого блока (сейчас их $1)."
+
+msgid "gluster-blockd waits until the initiators do no more I/O through its LUNs."
+msgstr "gluster-blockd ждёт, пока инициаторы перестанут вести ввод-вывод через его LUN."
+
+msgid "Its TPGs are disabled; they stay disabled over a reboot."
+msgstr "Его TPG выключаются и остаются выключенными после перезагрузки."
+
+msgid "Prio paths on it now: $0"
+msgstr "Основные пути на нём сейчас: $0"
+
+msgid "Force: skip the checks and the wait for idle I/O"
+msgstr "Принудительно: без проверок и без ожидания простоя ввода-вывода"
+
+msgid "Initiators that still do I/O through the host fail over, blocks without another path get I/O errors."
+msgstr "Инициаторы, которые ещё ведут ввод-вывод через хост, переключатся на другие пути; у блоков без другого пути будут ошибки ввода-вывода."
+
+msgid "The TPGs of $0 are enabled again with the ALUA states of now: prio paths moved while it was out stay where they are."
+msgstr "TPG $0 снова включаются с текущими ALUA-состояниями: основные пути, перенесённые за время обслуживания, остаются на месте."
+
+msgid "Spread the prio paths again afterwards"
+msgstr "После этого снова распределить основные пути"
+
+msgid "Skip the tcmu-runner check"
+msgstr "Пропустить проверку tcmu-runner"
+
+msgid "tcmu-runner is $0 on the host: its LUNs can not do I/O until it runs."
+msgstr "tcmu-runner на хосте: $0; пока он не запущен, его LUN не могут вести ввод-вывод."
+
+msgid "no answer"
+msgstr "не отвечает"
+
+msgid "ano"
+msgstr "ano"
+
+msgid "uneven"
+msgstr "неравномерно"
+
+msgid "Priority"
+msgstr "Приоритет"
+msgid "maintenance"
+msgstr "обслуживание"
+
+msgid "Make $0 the prio path of $1"
+msgstr "Сделать $0 основным путём $1"
+
+msgid "The metadata says the prio path is $0"
+msgstr "По метаданным основной путь — $0"
+
+msgid "metadata differs"
+msgstr "метаданные расходятся"
+
+msgid "prio: active/optimized, the path the initiators use; ano: active/non-optimized, standby."
+msgstr "основной (prio): active/optimized, путь, которым пользуются инициаторы; ano: active/non-optimized, резерв."
+
+msgid "Click an ano path to make it the prio path of its block."
+msgstr "Нажмите на путь ano, чтобы сделать его основным путём блока."

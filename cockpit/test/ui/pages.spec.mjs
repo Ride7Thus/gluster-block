@@ -94,6 +94,10 @@ for (const run of RUNS) {
 
         await page.getByRole("tab").nth(2).click();
         await page.waitForTimeout(run.scenario === "slow" ? 6000 : 500);
+        await shot("paths");
+
+        await page.getByRole("tab").nth(3).click();
+        await page.waitForTimeout(run.scenario === "slow" ? 6000 : 500);
         await shot("operations");
 
         expect(errors).toEqual([]);

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: gluster-block API
-  version: "1.1"
+  version: "1.2"
   description: |
     HTTP API of gluster-block, served by gluster-block-apid on every gluster
     node. It is a bridge to the local gluster-blockd, which coordinates the
@@ -18,7 +18,10 @@ info:
     Long operations (create, delete, resize, rebalance, maintenance) answer
     202 with the operation and its Location; poll it until its state is no
     longer running. Only one long operation runs on a volume at a time,
-    others get 423 volume_busy meanwhile. A change that needs a
+    others get 423 volume_busy meanwhile. What gluster-blockd refuses on
+    purpose (a host in maintenance, a block that would lose its last working
+    path, tcmu-runner stopped) answers 409 refused with the reason, since
+    1.2 (423 before). A change that needs a
     confirmation (a thin block on a dispersed volume, a forced maintenance)
     answers 409 confirm_required with what it would do; send it again with
     "confirm": true.
@@ -184,6 +187,7 @@ paths:
         "423": {$ref: "#/components/responses/Busy"}
         "502": {$ref: "#/components/responses/HostUnreachable"}
         "503": {$ref: "#/components/responses/Unavailable"}
+        "507": {$ref: "#/components/responses/InsufficientStorage"}
 
   /api/v1/volumes/{volume}/blocks/{block}:
     parameters:
@@ -217,6 +221,7 @@ paths:
         "423": {$ref: "#/components/responses/Busy"}
         "502": {$ref: "#/components/responses/HostUnreachable"}
         "503": {$ref: "#/components/responses/Unavailable"}
+        "507": {$ref: "#/components/responses/InsufficientStorage"}
     delete:
       summary: delete a block device (in background)
       description: A block that does not exist answers 204 (idempotent).
@@ -446,7 +451,9 @@ components:
       description: |
         volume_not_ready (the volume is not started or not reachable),
         already_exists, confirm_required (send again with "confirm": true),
-        force_required (shrinking a block), refusals of the daemon
+        force_required (shrinking a block), refused (the daemon refuses, the
+        message says why: a host in maintenance, a block would lose its last
+        working path, tcmu-runner stopped; force may skip it)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -471,6 +478,11 @@ components:
           schema: {$ref: "#/components/schemas/Error"}
     Busy:
       description: another long operation runs on the volume (volume_busy)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    InsufficientStorage:
+      description: the volume has not enough free space (no_space)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -508,7 +520,7 @@ components:
                 not_found, method_not_allowed, invalid_request,
                 volume_not_found, not_block_hosting, volume_not_ready,
                 block_not_found, host_not_found, operation_not_found,
-                already_exists, confirm_required, force_required, volume_busy,
+                already_exists, confirm_required, force_required, refused, volume_busy,
                 not_permitted, no_space, host_unreachable, operation_failed,
                 daemon_unavailable, daemon_incompatible, daemon_timeout,
                 daemon_error

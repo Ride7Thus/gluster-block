@@ -120,20 +120,35 @@ export function cluster(name, now = Math.floor(Date.now() / 1000), started = now
             started_at: started, updated_at: now, finished_at: null, error: null,
         };
     }
-    if (name === "maintenance") {
-        ops.current = {
-            id: "0b1c2d3e-4f50-4617-a829-3a4b5c6d7e8f", volume: "vmstore", operation: "maintenance-start", block: "",
-            gbid: "", node: hosts[0].host, state: "running", phase: "waiting for idle I/O",
-            size_bytes: null, allocated: null, step: null,
-            started_at: now - 35, updated_at: now, finished_at: null, error: null,
-        };
-    }
+    /*
+     * the start of the maintenance of hosts[2] waits for idle I/O for 90 s
+     * after the mock started, then fails: the host stays entering
+     */
+    const maintStart = {
+        id: "0b1c2d3e-4f50-4617-a829-3a4b5c6d7e8f", volume: "vmstore", operation: "maintenance-start", block: "",
+        gbid: "", node: hosts[0].host, state: "running", phase: "waiting for idle I/O",
+        size_bytes: null, allocated: null, step: null,
+        started_at: started - 35, updated_at: now, finished_at: null, error: null,
+    };
+    const maintRunning = name === "maintenance" && now - started < 90;
+    if (maintRunning)
+        ops.current = maintStart;
     ops.last = {
         id: "9a8b7c6d-5e4f-4321-8fed-cba987654321", volume: "vmstore", operation: "modify-size", block: blocks[0].name,
         gbid: blocks[0].gbid, node: hosts[0].host, state: "succeeded", phase: "done",
         size_bytes: blocks[0].size, allocated: null, step: null,
         started_at: now - 3600, updated_at: now - 3590, finished_at: now - 3590, error: null,
     };
+
+    if (name === "maintenance" && !maintRunning) {
+        const end = started + 90;
+        ops.last = {
+            ...maintStart, state: "failed", phase: "waiting for idle I/O", updated_at: end, finished_at: end,
+            error: { errno: 16, message: `the initiators still do I/O through the LUNs of ${hosts[2].host} ` +
+                     "after 120 s, its TPGs stay enabled and the host stays ENTERING; stop that I/O (or check " +
+                     "multipath on the initiators) and run maintenance start again, or use 'force'" },
+        };
+    }
 
     /* preallocated blocks take their whole size; "big" fills the volume up */
     const used = blocks.reduce((n, b) => n + (b.prealloc === "full" ? b.size : Math.floor(b.size / 10)), 0);
@@ -179,9 +194,9 @@ function opJson(c, o) {
     const part = Math.max(0, Math.min(1, (c.now - o.started) / o.duration));
     const done = Math.floor(part * o.total);
     return {
-        id: o.id, volume: "vmstore", operation: o.operation, block: o.block, gbid: o.gbid,
+        id: o.id, volume: "vmstore", operation: o.operation, block: o.block || "", gbid: o.gbid || "",
         node: c.hosts[0].host, state: running ? "running" : "succeeded", phase: running ? o.phase : "done",
-        size_bytes: o.size_bytes,
+        size_bytes: o.size_bytes ?? null,
         allocated: o.bytes ? `${Math.round(done / GIB)} GiB of ${Math.round(o.total / GIB)} GiB` : null,
         step: running ? { name: o.step, done, total: o.total, percent: Math.floor(100 * part),
                           remaining_sec: Math.max(1, end - c.now) } : null,
@@ -189,16 +204,94 @@ function opJson(c, o) {
     };
 }
 
+/* a host that may take prio paths: it answers and is not in maintenance */
+function eligible(c, addr) {
+    const h = c.hosts.find(x => x.host === addr);
+    return Boolean(h && h.daemon !== "unreachable" && h.maintenance === "active");
+}
+
+function moveAll(c, moves) {
+    for (const m of moves) {
+        const b = c.blocks.find(x => x.name === m.name);
+        if (b)
+            b.prio = m.to;
+    }
+}
+
+/*
+ * The moves of a rebalance, as gluster-blockd plans them: prio paths off
+ * hosts that do not answer or are in maintenance first, then level them,
+ * a block only to one of its own hosts.
+ */
+export function rebalancePlan(c) {
+    const count = {};
+    for (const h of c.hosts)
+        if (eligible(c, h.host))
+            count[h.host] = 0;
+    const prio = {};
+    for (const b of c.blocks) {
+        prio[b.name] = b.prio;
+        if (b.prio in count)
+            count[b.prio]++;
+    }
+    const moves = [];
+    const fewest = hosts => hosts.reduce((a, h) => (count[h] < count[a] ? h : a));
+    const move = (b, to) => {
+        moves.push({ name: b.name, from: prio[b.name], to });
+        if (prio[b.name] in count)
+            count[prio[b.name]]--;
+        count[to]++;
+        prio[b.name] = to;
+    };
+    for (const b of c.blocks) {
+        const cands = b.hosts.filter(h => h in count);
+        if (!(prio[b.name] in count) && cands.length)
+            move(b, fewest(cands));
+    }
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const b of c.blocks) {
+            const from = prio[b.name];
+            const cands = b.hosts.filter(h => h in count && count[h] <= count[from] - 2);
+            if (from in count && cands.length) {
+                move(b, fewest(cands));
+                changed = true;
+            }
+        }
+    }
+    return { moves, prio_paths: count };
+}
+
 function apply(c, changes) {
+    const hostOf = addr => c.hosts.find(h => h.host === addr);
     for (const o of changes.ops) {
         const running = c.now < o.started + o.duration;
         const i = c.blocks.findIndex(b => b.name === o.block);
-        if (o.operation === "create" && i < 0)
+        if (o.operation === "prio-path") {
+            /* at once, no long operation */
+            if (i >= 0)
+                c.blocks[i].prio = o.host;
+            continue;
+        }
+        if (o.operation === "create" && i < 0) {
             c.blocks.push({ ...o.spec, createState: running ? "in_progress" : "done" });
-        else if (o.operation === "modify-size" && !running && i >= 0)
+        } else if (o.operation === "modify-size" && !running && i >= 0) {
             c.blocks[i].size = o.size_bytes;
-        else if (o.operation === "delete" && !running && i >= 0)
+        } else if (o.operation === "delete" && !running && i >= 0) {
             c.blocks.splice(i, 1);
+        } else if (o.operation === "rebalance" && !running) {
+            moveAll(c, o.moves);
+        } else if (o.operation === "maintenance-start") {
+            /* the prio paths move first, then the wait for idle I/O */
+            moveAll(c, o.moves);
+            if (hostOf(o.host))
+                hostOf(o.host).maintenance = running ? "entering" : "maintenance";
+        } else if (o.operation === "maintenance-stop") {
+            if (hostOf(o.host))
+                hostOf(o.host).maintenance = running ? "leaving" : "active";
+            if (!running && o.rebalance)
+                moveAll(c, rebalancePlan(c).moves);
+        }
         if (running)
             c.ops.current = opJson(c, o);
         else
@@ -285,7 +378,7 @@ function hostJson(c, h, detail) {
 export function answer(c, segs, query = {}) {
     const vol = segs[2];
     const hostOf = name => c.hosts.find(h => h.host === name);
-    const index = { api_version: "1.1", apid_version: VERSION };
+    const index = { api_version: "1.2", apid_version: VERSION };
 
     if (segs.length === 0)
         return ok(index);
@@ -383,8 +476,137 @@ function accepted(changes, c, o) {
     o.id = `00000000-0000-4000-8000-${String(changes.next++).padStart(12, "0")}`;
     o.started = c.now;
     changes.ops.push(o);
-    return { status: 202, body: { id: o.id, volume: "vmstore", operation: o.operation, block: o.block,
+    return { status: 202, body: { id: o.id, volume: "vmstore", operation: o.operation, block: o.block ?? null,
                                   state: "running", error: null, result: null } };
+}
+
+/* PATCH prio_path: at once, 200 with the block */
+function prioPath(c, changes, v, b, body, busy) {
+    const to = body.prio_path;
+    if (typeof to !== "string" || !b.hosts.includes(to))
+        return err(400, "invalid_request", `${to} is not a host of block ${v.name}/${b.name}`);
+    const h = c.hosts.find(x => x.host === to);
+    if (h.maintenance !== "active")
+        return err(409, "refused", `host ${to} is in maintenance (${h.maintenance.toUpperCase()})`, 16);
+    if (h.daemon === "unreachable")
+        return err(502, "host_unreachable", `host ${to} does not answer: No route to host`, 113);
+    const dead = deadHost(c, b.hosts);
+    if (dead && !body.force) {
+        return err(502, "host_unreachable", `host ${dead} does not answer: No route to host; ` +
+                   "force skips it, reload the block there once it is back", 113);
+    }
+    if (busy())
+        return busy();
+    if (b.prio !== to) {
+        changes.ops.push({ operation: "prio-path", block: b.name, host: to, started: c.now, duration: 0 });
+        b.prio = to;
+    }
+    return ok(blockJson(c, b));
+}
+
+const REBALANCE_FIELDS = ["dry_run"];
+
+function rebalance(c, changes, v, body, busy) {
+    const bad = body === null ? null : badFields(body, REBALANCE_FIELDS);
+    if (bad)
+        return err(400, "invalid_request", bad);
+    if (body?.dry_run !== undefined && typeof body.dry_run !== "boolean")
+        return err(400, "invalid_request", "dry_run: true or false");
+    const plan = rebalancePlan(c);
+    if (body?.dry_run)
+        return ok({ volume: v.name, dry_run: true, ...plan });
+    if (busy())
+        return busy();
+    if (!plan.moves.length)
+        return ok({ volume: v.name, dry_run: false, ...plan });
+    return accepted(changes, c, {
+        operation: "rebalance", moves: plan.moves, duration: 3 + plan.moves.length,
+        phase: "moving prio paths", step: "moving prio paths", total: plan.moves.length,
+    });
+}
+
+const MAINT_FIELDS = ["action", "force", "rebalance", "confirm"];
+
+function maintenance(c, changes, addr, body, busy) {
+    const bad = badFields(body, MAINT_FIELDS);
+    if (bad)
+        return err(400, "invalid_request", bad);
+    if (body.action !== "start" && body.action !== "stop")
+        return err(400, "invalid_request", "action: start or stop");
+    if (body.action === "start" && body.rebalance !== undefined)
+        return err(400, "invalid_request", "rebalance is for stop");
+    for (const k of ["force", "rebalance", "confirm"]) {
+        if (body[k] !== undefined && typeof body[k] !== "boolean")
+            return err(400, "invalid_request", `${k}: true or false`);
+    }
+    const h = c.hosts.find(x => x.host === addr);
+    if (!h)
+        return err(404, "host_not_found", `host ${addr} exports no block devices of volume vmstore`, 2);
+    const down = h.daemon === "unreachable";
+
+    if (body.action === "stop") {
+        if (h.maintenance === "active")
+            return err(409, "refused", `host ${addr} is not in maintenance`, 16);
+        if (down)
+            return err(502, "host_unreachable", `host ${addr} does not answer (No route to host)`, 113);
+        if (h.tcmu !== "running" && !body.force)
+            return err(409, "refused", `tcmu-runner is ${h.tcmu} on host ${addr}; start it or use 'force'`, 16);
+        if (busy())
+            return busy();
+        return accepted(changes, c, {
+            operation: "maintenance-stop", host: addr, rebalance: Boolean(body.rebalance), duration: 6,
+            phase: "enabling TPGs", step: "enabling TPGs", total: c.blocks.filter(b => b.hosts.includes(addr)).length,
+        });
+    }
+
+    if (h.maintenance === "maintenance")
+        return err(409, "refused", `host ${addr} is in maintenance already`, 16);
+    const mine = c.blocks.filter(b => b.hosts.includes(addr));
+    const nopath = mine.filter(b => !b.hosts.some(x => x !== addr && eligible(c, x))).map(b => b.name);
+    if (!body.force) {
+        if (nopath.length) {
+            return err(409, "refused", `blocks would lose their last working path: ${nopath.join(" ")}; ` +
+                       "use 'force' to take the host out anyway", 16);
+        }
+        if (down) {
+            return err(502, "host_unreachable", `host ${addr} does not answer (No route to host), its TPGs can not ` +
+                       "be disabled; use 'force' to mark it in maintenance anyway", 113);
+        }
+    } else if (!body.confirm) {
+        const busyLuns = down ? [] : mine.filter(b => b.prio === addr && b.initiators.length);
+        let warn = `WARNING: 'force' takes ${addr} out of service for volume vmstore without waiting for the ` +
+            "initiators to stop their I/O on it:\n";
+        if (down)
+            warn += "  - the host does not answer (No route to host), its TPGs stay as they are\n";
+        if (nopath.length)
+            warn += `  - these blocks lose their last working path, their initiators get I/O errors: ${nopath.join(" ")}\n`;
+        if (busyLuns.length) {
+            warn += "  - LUNs with I/O right now, it fails over to the other paths (or errors if there are none):\n";
+            for (const b of busyLuns)
+                warn += `      ${b.name}: ${b.initiators.join(" ")}\n`;
+        }
+        return err(409, "confirm_required", warn);
+    }
+    if (busy())
+        return busy();
+    /* its prio paths go to the other host of each block with the fewest */
+    const count = {};
+    for (const x of c.hosts)
+        count[x.host] = c.blocks.filter(b => b.prio === x.host).length;
+    const moves = [];
+    for (const b of mine.filter(x => x.prio === addr)) {
+        const cands = b.hosts.filter(x => x !== addr && eligible(c, x));
+        if (!cands.length)
+            continue;
+        const to = cands.reduce((a, x) => (count[x] < count[a] ? x : a));
+        moves.push({ name: b.name, from: addr, to });
+        count[to]++;
+    }
+    return accepted(changes, c, {
+        operation: "maintenance-start", host: addr, moves, duration: body.force ? 4 : 12,
+        phase: body.force ? "disabling TPGs" : "waiting for idle I/O", step: "waiting for idle I/O",
+        total: mine.length,
+    });
 }
 
 /*
@@ -393,8 +615,11 @@ function accepted(changes, c, o) {
  */
 export function write(c, changes, method, segs, query = {}, body = null) {
     const s = segs.slice(2);
-    if (segs[0] !== "api" || segs[1] !== "v1" || s[0] !== "volumes" || s[2] !== "blocks" || s.length > 4)
-        return err(405, "method_not_allowed", `the mock does not change ${segs.join("/")} yet`);
+    const route = s[2] === "blocks" && s.length <= 4 ? "blocks"
+        : s[2] === "rebalance" && s.length === 3 ? "rebalance"
+            : s[2] === "hosts" && s.length === 5 && s[4] === "maintenance" ? "maintenance" : null;
+    if (segs[0] !== "api" || segs[1] !== "v1" || s[0] !== "volumes" || !route)
+        return err(405, "method_not_allowed", `the mock does not change ${segs.join("/")}`);
     /* the errors of the volume, as for reading */
     const pre = answer(c, ["api", "v1", "volumes", s[1], "blocks"]);
     if (pre.status !== 200)
@@ -403,7 +628,13 @@ export function write(c, changes, method, segs, query = {}, body = null) {
     if (v.name !== "vmstore")
         return err(405, "method_not_allowed", "the mock changes only vmstore");
     const busy = () => c.ops.current &&
-        err(423, "volume_busy", `another operation runs on volume ${v.name}: ${c.ops.current.operation} ${c.ops.current.block}`);
+        err(423, "volume_busy", `Volume ${v.name} is busy: ${c.ops.current.operation} of block ` +
+            `${c.ops.current.block} is in progress on ${c.ops.current.node} (${c.ops.current.phase}).`);
+
+    if (route === "rebalance")
+        return method === "POST" ? rebalance(c, changes, v, body, busy) : err(405, "method_not_allowed", "POST only");
+    if (route === "maintenance")
+        return method === "POST" ? maintenance(c, changes, s[3], body, busy) : err(405, "method_not_allowed", "POST only");
 
     if (s.length === 3 && method === "POST") {
         const bad = badFields(body, CREATE_FIELDS);
@@ -438,7 +669,7 @@ export function write(c, changes, method, segs, query = {}, body = null) {
         if (dead)
             return err(502, "host_unreachable", `host ${dead} does not answer: No route to host`, 113);
         if (!thin && body.size_bytes > v.free_bytes)
-            return err(409, "no_space", `volume ${v.name} has ${v.free_bytes} bytes free`, 28);
+            return err(507, "no_space", `volume ${v.name} has ${v.free_bytes} bytes free`, 28);
         if (busy())
             return busy();
         const gbid = `0c0ffee0-${String(changes.next).padStart(4, "0")}-4000-a000-${body.name.length.toString(16).padStart(12, "0")}`;
@@ -478,8 +709,13 @@ export function write(c, changes, method, segs, query = {}, body = null) {
         return err(400, "invalid_request", bad);
     if (!b)
         return err(404, "block_not_found", `block ${v.name}/${s[3]} does not exist`, 2);
-    if (body.size_bytes === undefined)
-        return err(405, "method_not_allowed", "the mock changes only size_bytes yet");
+    const asked = ["size_bytes", "auth", "prio_path"].filter(k => body[k] !== undefined);
+    if (asked.length !== 1)
+        return err(400, "invalid_request", "exactly one of size_bytes, auth, prio_path");
+    if (body.prio_path !== undefined)
+        return prioPath(c, changes, v, b, body, busy);
+    if (body.auth !== undefined)
+        return err(405, "method_not_allowed", "the mock does not change auth");
     if (!Number.isInteger(body.size_bytes) || body.size_bytes < 1)
         return err(400, "invalid_request", "size_bytes: a positive integer");
     if (body.size_bytes < b.size && !body.force) {

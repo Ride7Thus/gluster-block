@@ -606,7 +606,12 @@ operation and its `Location`. A create of a block that exists with the same
 size and hosts answers 200 with the block, a delete of a block that does not
 exist 204, so a client may simply repeat a request. A thin block on a
 dispersed volume or a forced maintenance answers 409 `confirm_required` with
-what it would do: send the request again with `"confirm": true`.
+what it would do: send the request again with `"confirm": true`. While a
+long operation runs on the volume the others get 423 `volume_busy` (wait for
+it); what gluster-blockd refuses on purpose (a host in maintenance, a block
+that would lose its last working path, tcmu-runner stopped) gets 409
+`refused` with the reason, `force` may skip it. A volume without enough
+space answers 507 `no_space`.
 <pre>
 <b># curl -s -X POST --unix-socket /run/gluster-block/api.sock -H 'Content-Type: application/json' \
     -d '{"name": "block-2", "size_bytes": 10737418240, "hosts": ["192.168.1.11", "192.168.1.12", "192.168.1.13"]}' \
@@ -652,10 +657,15 @@ operation with its progress. Block devices are created, resized and deleted
 there: the dialogs check the input, ask what gluster-blockd asks to confirm
 (a thin block on a dispersed volume), need a check box to shrink and the
 name typed to delete, and show the progress of the operation; while one
-runs on the volume the others wait. Actions that a host of the volume does
-not support are not offered. It talks to gluster-block-apid on the node
-through the Cockpit bridge as superuser (administrative access). Prio paths
-and maintenance come in the next versions.
+runs on the volume the others wait. The prio paths tab is a matrix of
+blocks and hosts with the ALUA state of every path as configfs has it (a
+prio path the metadata disagrees on is marked) and the prio paths per host:
+a click on a path makes it the prio path, rebalance shows its plan before it
+moves anything. A host goes into maintenance and back from the hosts tab;
+what gluster-blockd refuses is shown with its reason, force asks first.
+Actions that a host of the volume does not support are not offered. It
+talks to gluster-block-apid on the node through the Cockpit bridge as
+superuser (administrative access).
 <pre>
 <b># dnf install cockpit-gluster-block gluster-block-api</b>
 <b># systemctl enable --now gluster-block-apid cockpit.socket</b>

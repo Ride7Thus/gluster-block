@@ -39,6 +39,33 @@ body {
     gap: var(--pf-v5-c-form--GridGap);
 }
 
+/* a block with a row per host: lines between the blocks only */
+.gb-matrix tbody.gb-block-group > tr:not(:last-child) {
+    border-block-end-color: transparent;
+}
+
+.gb-matrix .gb-block-name {
+    vertical-align: middle;
+    font-weight: var(--pf-v5-global--FontWeight--bold);
+}
+
+.gb-matrix .gb-block-actions {
+    vertical-align: middle;
+}
+
+/* the next hosts of a block start the row: no first-cell padding for them */
+.gb-matrix tbody.gb-block-group > tr:not(:first-child) > td.gb-host-cell {
+    padding-inline-start: var(--pf-v5-global--spacer--sm);
+}
+
+.gb-matrix .pf-v5-c-label {
+    cursor: default;
+}
+
+.gb-matrix button.pf-v5-c-label__content {
+    cursor: pointer;
+}
+
 /* a column header that switches the format of its cells */
 .gb-th-toggle,
 .gb-th-toggle.pf-v5-c-button {

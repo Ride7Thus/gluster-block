@@ -20,10 +20,11 @@ import { ErrorState, Loading } from "./common.jsx";
 import { usePoll, useLocation } from "./hooks.js";
 import { HostsTab } from "./hosts.jsx";
 import { OperationsTab } from "./operations.jsx";
+import { PathsTab } from "./paths.jsx";
 import { VolumesPage } from "./volumes.jsx";
 import { API_MAJOR, _, apiCompatible, format } from "./util.js";
 
-const TABS = ["blocks", "hosts", "operations"];
+const TABS = ["blocks", "hosts", "paths", "operations"];
 
 /* hosts of the volume that run an older gluster-blockd or do not answer */
 function VersionAlerts({ version }) {
@@ -64,12 +65,14 @@ function VolumePage({ volume, tab }) {
                 <Tabs activeKey={active} onSelect={select} aria-label={_("Volume")}>
                     <Tab eventKey="blocks" title={<TabTitleText>{_("Block devices")}</TabTitleText>} />
                     <Tab eventKey="hosts" title={<TabTitleText>{_("Hosts")}</TabTitleText>} />
+                    <Tab eventKey="paths" title={<TabTitleText>{_("Prio paths")}</TabTitleText>} />
                     <Tab eventKey="operations" title={<TabTitleText>{_("Operations")}</TabTitleText>} />
                 </Tabs>
             </PageSection>
             <PageSection>
                 {active === "blocks" && <BlocksTab volume={volume} version={version} />}
-                {active === "hosts" && <HostsTab volume={volume} />}
+                {active === "hosts" && <HostsTab volume={volume} version={version} />}
+                {active === "paths" && <PathsTab volume={volume} version={version} />}
                 {active === "operations" && <OperationsTab volume={volume} />}
             </PageSection>
         </>

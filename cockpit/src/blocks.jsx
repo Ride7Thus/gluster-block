@@ -8,8 +8,6 @@
  * was opened (iohistory.js).
  */
 
-/* global cockpit */
-
 import React, { useState } from "react";
 import {
     Alert, Button, DescriptionList, DescriptionListDescription, DescriptionListGroup, DescriptionListTerm,
@@ -23,7 +21,7 @@ import { ErrorState, Loading, StaleAlert, StateLabel } from "./common.jsx";
 import { CreateDialog, DeleteDialog, ResizeDialog } from "./dialogs.jsx";
 import { usePoll } from "./hooks.js";
 import { totals, useIoHistory } from "./iohistory.js";
-import { operationText } from "./operations.jsx";
+import { BusyNote, WaitTip, useVolumeOps } from "./operations.jsx";
 import { _, format, formatBytes, hasFeature } from "./util.js";
 
 const CREATE_STATES = {
@@ -160,15 +158,13 @@ function candidateHosts(version, volumeInfo) {
  */
 export function BlocksTab({ volume, version }) {
     const { data, error, loading, reload } = usePoll(() => api.blocks(volume, true), [volume]);
-    const { data: opData, reload: reloadOps } = usePoll(() => api.operations(volume), [volume], 3000);
+    const { current, busyText, reload: reloadOps } = useVolumeOps(volume);
     const [expanded, setExpanded] = useState({});
     const [dialog, setDialog] = useState(null);
     /* the counters more often while a block is open: its throughput chart */
     const anyOpen = Object.values(expanded).some(Boolean);
     const { data: pathData, error: pathError, history } = useIoHistory(volume, anyOpen);
 
-    const current = opData?.current || null;
-    const busyText = current && format(_("Another operation runs on this volume: $0"), operationText(current));
     const can = {
         create: hasFeature(version, "block_create"),
         resize: hasFeature(version, "block_resize"),
@@ -195,11 +191,11 @@ export function BlocksTab({ volume, version }) {
     };
 
     const createButton = (
-        <Tooltip content={busyText} trigger={busyText ? "mouseenter focus" : "manual"}>
+        <WaitTip text={busyText}>
             <Button id="gb-create-block" variant="primary" isAriaDisabled={Boolean(busyText)} onClick={openCreate}>
                 {_("Create block device")}
             </Button>
-        </Tooltip>
+        </WaitTip>
     );
 
     let dialogs = null;
@@ -257,14 +253,7 @@ export function BlocksTab({ volume, version }) {
             <div className="pf-v5-u-display-flex pf-v5-u-justify-content-space-between pf-v5-u-align-items-center pf-v5-u-mb-sm">
                 <div className="pf-v5-u-display-flex pf-v5-u-align-items-center">
                     {can.create && createButton}
-                    {busyText &&
-                        <span className="pf-v5-u-ml-md pf-v5-u-color-200 pf-v5-u-font-size-sm">
-                            {busyText}{" — "}
-                            <Button variant="link" isInline
-                                    onClick={() => cockpit.location.go([volume], { tab: "operations" })}>
-                                {_("Operations")}
-                            </Button>
-                        </span>}
+                    <BusyNote volume={volume} text={busyText} />
                 </div>
                 <IoLegend />
             </div>

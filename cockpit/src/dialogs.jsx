@@ -26,7 +26,7 @@ const OP_POLL_MS = 1500;
  * pieces
  * ------------------------------------------------------------------------ */
 
-function Helper({ variant, children }) {
+export function Helper({ variant, children }) {
     return (
         <FormHelperText>
             <HelperText><HelperTextItem variant={variant}>{children}</HelperTextItem></HelperText>
@@ -37,6 +37,7 @@ function Helper({ variant, children }) {
 /* what to tell about a refused change: a title for its code, the text of the daemon */
 const ERROR_TITLES = {
     volume_busy: _("Another operation runs on this volume"),
+    refused: _("gluster-blockd refuses it"),
     host_unreachable: _("A host does not answer"),
     already_exists: _("A block device with this name exists"),
     no_space: _("Not enough space on the volume"),
@@ -153,7 +154,7 @@ function OperationProgress({ volume, first, done }) {
 }
 
 /* the frame of the dialogs: a form until it is sent, then the progress */
-function ChangeModal({ title, titleIconVariant, progressTitle, onClose, actions, started, volume, done, children }) {
+export function ChangeModal({ title, titleIconVariant, progressTitle, onClose, actions, started, volume, done, children }) {
     return (
         <Modal variant={ModalVariant.medium} isOpen onClose={onClose}
                title={started ? progressTitle : title} titleIconVariant={started ? undefined : titleIconVariant}

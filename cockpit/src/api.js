@@ -113,6 +113,11 @@ export const api = {
     deleteBlock: (volume, block, { unlinkStorage = true, force = false } = {}) =>
         request("DELETE", `/volumes/${enc(volume)}/blocks/${enc(block)}`, undefined,
                 { unlink_storage: unlinkStorage ? "1" : "0", ...(force ? { force: "1" } : {}) }),
+    /* the plan with dry_run (200); else 202, or 200 with the plan when nothing has to move */
+    rebalance: (volume, dryRun) => request("POST", `/volumes/${enc(volume)}/rebalance`, { dry_run: Boolean(dryRun) }),
+    /* @change: {action: start|stop, force, rebalance, confirm} */
+    maintenance: (volume, host, change) =>
+        request("POST", `/volumes/${enc(volume)}/hosts/${enc(host)}/maintenance`, change),
 };
 
 /* the answer of a change is an operation that runs, not the block */
