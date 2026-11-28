@@ -221,8 +221,16 @@ class ApiInputTest(unittest.TestCase):
                      b"GET /api/v1/version HTTP/1.1\r\n\r\n",          # no Host
                      b"GET /api/v1/version HTTP/1.1\nHost: x\n\n",      # bare LF
                      b"\x16\x03\x01\x02\x00\x01\x00",                    # a TLS hello
+                     b"P\xa4ST /api/v1/x HTTP/1.1\r\nHost: x\r\n\r\n",   # no ASCII method
                      os.urandom(256)):
-            self.send(data, allowed=(200, 400, 405, 505), closed_ok=True, what=repr(data[:30]))
+            # random bytes may well be a request for a path that is not there: 404
+            self.send(data, allowed=(200, 400, 404, 405, 505), closed_ok=True,
+                      what=repr(data[:30]))
+        # the log quotes what clients sent: it stays one line per entry, ASCII
+        time.sleep(0.5)
+        with open("/var/log/gluster-block/gluster-block-apid.log", "rb") as f:
+            log = f.read()
+        self.assertTrue(all(b < 0x80 for b in log), "bytes that are no ASCII in the log")
 
     def test_22_slow_clients(self):
         # clients that send half a request and wait must not block the others

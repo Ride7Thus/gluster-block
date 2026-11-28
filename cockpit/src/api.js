@@ -100,6 +100,8 @@ export const api = {
     block: (volume, block) => request("GET", `/volumes/${enc(volume)}/blocks/${enc(block)}`),
     hosts: volume => request("GET", `/volumes/${enc(volume)}/hosts`),
     host: (volume, host) => request("GET", `/volumes/${enc(volume)}/hosts/${enc(host)}`),
+    /* the metrics files of a host for the blocks of the volume, parsed (API 1.3) */
+    hostMetrics: (volume, host) => request("GET", `/volumes/${enc(volume)}/hosts/${enc(host)}/metrics`),
     operations: volume => request("GET", `/volumes/${enc(volume)}/operations`),
     operation: (volume, id) => request("GET", `/volumes/${enc(volume)}/operations/${enc(id)}`),
 

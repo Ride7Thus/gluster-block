@@ -8,7 +8,7 @@
  * 'version' reports it, gluster-block-apid refuses a daemon that is older
  * than what it was built for.
  */
-const GB_CLI_RPC_REV = 17;
+const GB_CLI_RPC_REV = 18;
 
 enum JsonResponseFormat {
   GB_JSON_NONE           = 0,
@@ -252,6 +252,9 @@ program GLUSTER_BLOCK {
     blockResponse BLOCK_HOST_STATUS(blockHostStatus) = 9;
     blockResponse BLOCK_MODIFY_PRIO(blockModifyPrio) = 10;
     blockResponse BLOCK_HOST_TPG(blockHostTpg) = 11;
+    /* the metrics files of the host (tcmu-runner, gluster-blockd, LIO),
+     * only the lines of the blocks in 'blocks' and of the host itself */
+    blockResponse BLOCK_HOST_METRICS(blockHostStatus) = 12;
   } = 1;
 } = 21215311; /* B2 L12 O15 C3 K11 */
 
@@ -275,5 +278,7 @@ program GLUSTER_BLOCK_CLI {
     blockResponse BLOCK_VOLUMES_CLI(blockVolumesCli) = 16;
     /* delete in background, like create: IN-PROGRESS and an operation id */
     blockResponse BLOCK_DELETE_ASYNC_CLI(blockDeleteCli) = 17;
+    /* 'hosts <volume> [<host>] metrics': the metrics of the hosts */
+    blockResponse BLOCK_HOST_METRICS_CLI(blockHostsCli) = 18;
   } = 1;
 } = 212153113; /* B2 L12 O15 C3 K11 C3 */

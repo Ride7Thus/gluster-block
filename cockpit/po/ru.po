@@ -808,6 +808,126 @@ msgstr "не отвечает"
 msgid "ano"
 msgstr "ano"
 
+msgid "Metrics"
+msgstr "Метрики"
+
+msgid "Devices"
+msgstr "Устройства"
+
+msgid "$0 ms"
+msgstr "$0 мс"
+
+msgid "$0 IOPS"
+msgstr "$0 IOPS"
+
+msgid "not configured"
+msgstr "не настроен"
+
+msgid "no file"
+msgstr "нет файла"
+
+msgid "unreadable"
+msgstr "не читается"
+
+msgid "$0: $1 s old"
+msgstr "$0: устарел, $1 с"
+
+msgid "$0: $1 s ago"
+msgstr "$0: $1 с назад"
+
+msgid "serving I/O"
+msgstr "обслуживает I/O"
+
+msgid "standby"
+msgstr "резерв"
+
+msgid "read locked"
+msgstr "блокировка чтения"
+
+msgid "locking"
+msgstr "блокируется"
+
+msgid "in recovery"
+msgstr "восстанавливается"
+
+msgid "Commands not completed ok"
+msgstr "Команды с ошибкой"
+
+msgid "Gluster errors"
+msgstr "Ошибки Gluster"
+
+msgid "Commands timed out"
+msgstr "Команды по тайм-ауту"
+
+msgid "Connections lost"
+msgstr "Потери соединения"
+
+msgid "Lock lost"
+msgstr "Потери блокировки"
+
+msgid "tcmu-runner $0"
+msgstr "tcmu-runner $0"
+
+msgid "written every $0 s"
+msgstr "запись каждые $0 с"
+
+msgid "gluster-blockd on $0 is too old for metrics"
+msgstr "gluster-blockd на $0 слишком старый для метрик"
+
+msgid "It reports them from version 0.5.34 on."
+msgstr "Метрики есть начиная с версии 0.5.34."
+
+msgid "$0 does not answer"
+msgstr "$0 не отвечает"
+
+msgid "tcmu-runner writes no metrics on this host"
+msgstr "tcmu-runner на этом хосте не пишет метрики"
+
+msgid "Set metrics_file in /etc/tcmu/tcmu.conf and restart tcmu-runner."
+msgstr "Задайте metrics_file в /etc/tcmu/tcmu.conf и перезапустите tcmu-runner."
+
+msgid "The metrics file of tcmu-runner is missing: $0"
+msgstr "Нет файла метрик tcmu-runner: $0"
+
+msgid "Is tcmu-runner running with metrics_file set?"
+msgstr "Запущен ли tcmu-runner с заданным metrics_file?"
+
+msgid "IOPS read / write"
+msgstr "IOPS чтение / запись"
+
+msgid "Latency p99 read / write"
+msgstr "Задержка p99 чтение / запись"
+
+msgid "In flight"
+msgstr "В обработке"
+
+msgid "I/O errors"
+msgstr "Ошибки I/O"
+
+msgid "Rates between the last two writes of the tcmu-runner file, latency inside tcmu-runner (backend and queueing, not the network); I/O errors since tcmu-runner started. Click a block for its charts."
+msgstr "Скорости — между двумя последними записями файла tcmu-runner, задержка — внутри tcmu-runner (бэкенд и очередь, без сети); ошибки I/O — с запуска tcmu-runner. Нажмите на блок, чтобы увидеть графики."
+
+msgid "Latency p99"
+msgstr "Задержка p99"
+
+msgid "tcmu-runner reports no block of this volume"
+msgstr "tcmu-runner не сообщает ни об одном блоке этого тома"
+
+msgid "gluster-blockd $0"
+msgstr "gluster-blockd $0"
+
+msgid "Requests failed"
+msgstr "Запросов с ошибкой"
+
+msgid "Operations running"
+msgstr "Идёт операций"
+
+msgid "targetcli failures"
+msgstr "Сбоев targetcli"
+
+msgid "Services"
+msgstr "Службы"
+
 msgid "uneven"
 msgstr "неравномерно"
 

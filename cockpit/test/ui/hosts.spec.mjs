@@ -3,12 +3,12 @@
 // Prio paths and maintenance against the mock: the matrix of paths, a
 // rebalance (plan, then run), moving one prio path, a host into maintenance
 // and back, a refused start and what force asks. Screenshots go to
-// test-results/screenshots/<scenario>-<lang>-<theme>-<step>.png; every run
+// test-results/screenshots/<lang>/<theme>/<scenario>/<step>.png; every run
 // has its own session of changes in the mock.
 
 import { expect, test } from "@playwright/test";
 
-const SHOTS = "test-results/screenshots";
+import { shot as takeShot } from "./shots.mjs";
 const RUNS = [
     { scenario: "wide", lang: "en", theme: "light" },
     { scenario: "wide", lang: "ru", theme: "dark" },
@@ -20,6 +20,8 @@ const success = page => modal(page).locator(".pf-v5-c-alert.pf-m-success");
 
 async function hostMenu(page, host, item) {
     await page.locator("tbody tr", { hasText: host }).first().locator("td.pf-v5-c-table__action button").click();
+    /* the menu of the tab closes once the pointer left the tab: not its items */
+    await expect(page.locator(".gb-tab-menu")).toHaveCount(0);
     await page.locator(".pf-v5-c-menu__item").nth(item).click();
     await expect(modal(page)).toBeVisible();
 }
@@ -40,10 +42,7 @@ for (const run of RUNS) {
             localStorage.setItem("shell:style", theme);
             localStorage.setItem("gb-dev-scenario", scenario);
         }, [run.theme, run.scenario]);
-        const shot = async what => {
-            await page.waitForTimeout(300);
-            await page.screenshot({ path: `${SHOTS}/${name}-${what}.png`, fullPage: true });
-        };
+        const shot = form => takeShot(page, run, form);
         const session = `hosts-${name}-${Date.now()}`;
         const base = `/gluster-block/index.html?scenario=${run.scenario}&session=${session}`;
 
@@ -51,7 +50,7 @@ for (const run of RUNS) {
         await page.goto(`${base}#/vmstore?tab=paths`);
         await expect(page.locator("table.gb-matrix")).toBeVisible({ timeout: 10000 });
         await page.waitForTimeout(1000);
-        await shot("paths");
+        await shot("paths-before-rebalance");
         await page.locator("#gb-rebalance").click();
         await expect(modal(page).locator("table").first()).toBeVisible({ timeout: 10000 });
         await shot("rebalance-plan");

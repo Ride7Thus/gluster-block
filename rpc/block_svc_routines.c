@@ -391,6 +391,7 @@ glusterBlockCallRPC_1(char *host, void *cobj,
   case HOST_MAINT_SRV:
   case VERSION_CLI_SRV:
   case VOLUMES_SRV:
+  case HOST_METRICS_SRV:
       goto out;
   case REPLACE_SRV:
       *rpc_sent = TRUE;

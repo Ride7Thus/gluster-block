@@ -14,7 +14,7 @@ FUNCTIONAL = functional/Dockerfile functional/run.sh functional/inside.sh \
              functional/gbtest.py functional/test_api.py \
              functional/test_api_write.py functional/test_api_tls.py \
              functional/test_api_input.py functional/test_fuzz.py functional/lsan.supp \
-             functional/test_metrics.py
+             functional/test_metrics.py functional/test_mixed.py
 
 EXTRA_DIST = compat/rpc-check.sh compat/rpc-check.py $(RPC_BASELINES) \
              compat/json/daemon.schema.json compat/api-check.sh $(FUNCTIONAL) \

@@ -77,7 +77,8 @@ typedef enum operations {
   HOST_TPG_SRV,
   HOST_MAINT_SRV,
   VERSION_CLI_SRV,
-  VOLUMES_SRV
+  VOLUMES_SRV,
+  HOST_METRICS_SRV
 } operations;
 
 

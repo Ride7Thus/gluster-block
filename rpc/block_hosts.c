@@ -32,6 +32,7 @@
 # include  <netinet/in.h>
 # include  <arpa/inet.h>
 # include  <ifaddrs.h>
+# include  <math.h>
 
 # include  "config.h"
 # include  "block_common.h"
@@ -109,6 +110,8 @@ typedef struct gbHost {
   bool         capsKnown;
   char       **caps;           /* names of the capabilities it supports */
   size_t       ncaps;
+
+  char        *metrics;        /* answer of BLOCK_HOST_METRICS */
 } gbHost;
 
 
@@ -598,6 +601,7 @@ gbHostsFree(gbHosts *hs)
   for (i = 0; i < hs->nhosts; i++) {
     gbHostCapsFree(&hs->hosts[i]);
     GB_FREE(hs->hosts[i].blocks);
+    GB_FREE(hs->hosts[i].metrics);
   }
   GB_FREE(hs->hosts);
   hs->nhosts = 0;
@@ -1628,6 +1632,382 @@ block_hosts_cli_1_svc(blockHostsCli *blk, blockResponse *reply,
   int ret;
 
   GB_RPC_CALL(hosts_cli, blk, reply, rqstp, ret);
+  return ret;
+}
+
+
+/* ---------------------------------------------------------------------- */
+/* 'hosts <volume> [<host>] metrics': the metrics files of the hosts      */
+
+static void *
+gbHostMetricsQuery(void *data)
+{
+  gbHost *h = data;
+  blockHostStatus req = {{0},};
+  blockResponse reply = {0,};
+  struct sockaddr_in sin;
+  struct timeval tv = {GB_HOSTS_CALL_SEC, 0};
+  CLIENT *clnt = NULL;
+  enum clnt_stat stat;
+  char *blocks = NULL;
+  size_t i;
+  int fd;
+
+
+  fd = gbHostConnect(h->addr, &sin, h->error, sizeof(h->error));
+  if (fd < 0) {
+    h->daemon = GB_HOST_UNREACHABLE;
+    return NULL;
+  }
+  clnt = clnttcp_create(&sin, GLUSTER_BLOCK, GLUSTER_BLOCK_VERS, &fd, 0, 0);
+  if (!clnt) {
+    h->daemon = GB_HOST_UNREACHABLE;
+    snprintf(h->error, sizeof(h->error), "%s",
+             clnt_spcreateerror("client create failed"));
+    close(fd);
+    return NULL;
+  }
+  clnt_control(clnt, CLSET_TIMEOUT, (char *)&tv);
+
+  for (i = 0; i < h->nblocks; i++) {
+    if (gbAppend(&blocks, "%s %s\n", h->blocks[i].name,
+                 h->blocks[i].gbid) == -1) {
+      h->daemon = GB_HOST_ERROR;
+      snprintf(h->error, sizeof(h->error), "out of memory");
+      goto out;
+    }
+  }
+  GB_STRCPYSTATIC(req.volume, h->volume ? h->volume : "");
+  GB_STRCPYSTATIC(req.host, h->addr);
+  req.blocks = blocks ? blocks : (char *)"";
+
+  stat = block_host_metrics_1(&req, &reply, clnt);
+  if (stat == RPC_PROCUNAVAIL) {
+    h->daemon = GB_HOST_OLD_VERSION;
+    snprintf(h->error, sizeof(h->error),
+             "gluster-blockd is too old to report its metrics");
+    goto out;
+  }
+  if (stat != RPC_SUCCESS) {
+    h->daemon = GB_HOST_ERROR;
+    snprintf(h->error, sizeof(h->error), "%s",
+             clnt_sperror(clnt, "host metrics call failed"));
+    goto out;
+  }
+  if (reply.exit) {
+    h->daemon = GB_HOST_ERROR;
+    snprintf(h->error, sizeof(h->error), "%s",
+             reply.out ? reply.out : "host metrics failed");
+  } else {
+    h->daemon = GB_HOST_UP;
+    if (GB_STRDUP(h->metrics, reply.out ? reply.out : "") < 0) {
+      h->daemon = GB_HOST_ERROR;
+      snprintf(h->error, sizeof(h->error), "out of memory");
+    }
+  }
+  clnt_freeres(clnt, (xdrproc_t)xdr_blockResponse, (char *)&reply);
+
+ out:
+  free(blocks);
+  clnt_destroy(clnt);
+  close(fd);
+  return NULL;
+}
+
+
+/* one sample line "name{a="1",b="2"} value [timestamp]" as JSON, NULL if it is none */
+static json_object *
+gbPromSampleToJson(const char *line)
+{
+  json_object *js, *jl;
+  const char *p = line;
+  char name[256];
+  char key[128];
+  size_t n = 0;
+  double v;
+  char *end;
+
+
+  while (*p && *p != '{' && !isspace((unsigned char)*p) && n + 1 < sizeof(name)) {
+    name[n++] = *p++;
+  }
+  name[n] = '\0';
+  if (!n) {
+    return NULL;
+  }
+  jl = json_object_new_object();
+  if (*p == '{') {
+    p++;
+    while (*p && *p != '}') {
+      char *val = NULL;
+      size_t k = 0, o = 0, cap = 0;
+
+      while (*p && *p != '=' && k + 1 < sizeof(key)) {
+        key[k++] = *p++;
+      }
+      key[k] = '\0';
+      if (*p != '=' || p[1] != '"') {
+        json_object_put(jl);
+        return NULL;
+      }
+      p += 2;
+      cap = strlen(p) + 1;
+      if (!(val = malloc(cap))) {
+        json_object_put(jl);
+        return NULL;
+      }
+      while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) {
+          p++;
+          val[o++] = *p == 'n' ? '\n' : *p;
+        } else {
+          val[o++] = *p;
+        }
+        p++;
+      }
+      val[o] = '\0';
+      json_object_object_add(jl, key, json_object_new_string(val));
+      free(val);
+      if (*p != '"') {
+        json_object_put(jl);
+        return NULL;
+      }
+      p++;
+      if (*p == ',') {
+        p++;
+      }
+    }
+    if (*p == '}') {
+      p++;
+    }
+  }
+  v = strtod(p, &end);
+  if (end == p) {
+    json_object_put(jl);
+    return NULL;
+  }
+
+  js = json_object_new_object();
+  json_object_object_add(js, "NAME", json_object_new_string(name));
+  json_object_object_add(js, "LABELS", jl);
+  /* JSON has no NaN or Inf */
+  json_object_object_add(js, "VALUE", isfinite(v) ? json_object_new_double(v) : NULL);
+  return js;
+}
+
+
+static json_object *
+gbHostMetricsToJson(gbHost *h)
+{
+  json_object *jh = json_object_new_object();
+  json_object *jsrc = json_object_new_array();
+  json_object *jtypes = json_object_new_object();
+  json_object *jsamples = json_object_new_array();
+  char *text = NULL, *line, *save = NULL;
+
+
+  json_object_object_add(jh, "HOST", json_object_new_string(h->addr));
+  json_object_object_add(jh, "DAEMON",
+                         json_object_new_string(gbHostDaemonLookup[h->daemon]));
+  json_object_object_add(jh, "ERROR",
+                         h->error[0] ? json_object_new_string(h->error) : NULL);
+
+  if (h->metrics && GB_STRDUP(text, h->metrics) >= 0) {
+    for (line = strtok_r(text, "\n", &save); line;
+         line = strtok_r(NULL, "\n", &save)) {
+      char src[64], state[32], age[32];
+      int off = 0;
+
+      if (sscanf(line, "## SOURCE %63s %31s %31s %n", src, state, age, &off) == 3) {
+        json_object *js = json_object_new_object();
+        const char *path = off ? line + off : "-";
+        char *e;
+        long long a = strtoll(age, &e, 10);
+
+        json_object_object_add(js, "NAME", json_object_new_string(src));
+        json_object_object_add(js, "STATE", json_object_new_string(state));
+        json_object_object_add(js, "AGE-SEC", *e || e == age ? NULL : json_object_new_int64(a));
+        json_object_object_add(js, "PATH", strcmp(path, "-") ? json_object_new_string(path) : NULL);
+        json_object_array_add(jsrc, js);
+        continue;
+      }
+      if (!strncmp(line, "# TYPE ", 7)) {
+        char fam[256], type[32];
+
+        if (sscanf(line + 7, "%255s %31s", fam, type) == 2) {
+          json_object_object_add(jtypes, fam, json_object_new_string(type));
+        }
+        continue;
+      }
+      if (line[0] == '#') {
+        continue;
+      }
+      json_object *js = gbPromSampleToJson(line);
+      if (js) {
+        json_object_array_add(jsamples, js);
+      }
+    }
+    GB_FREE(text);
+  }
+  json_object_object_add(jh, "SOURCES", jsrc);
+  json_object_object_add(jh, "TYPES", jtypes);
+  json_object_object_add(jh, "SAMPLES", jsamples);
+  return jh;
+}
+
+
+static int
+gbHostMetricsFormat(blockHostsCli *blk, gbHosts *hs, gbHost *only,
+                    blockResponse *reply)
+{
+  size_t i;
+  int ret = 0;
+
+
+  if (blk->json_resp) {
+    json_object *jo = json_object_new_object();
+    json_object *ja = json_object_new_array();
+
+    json_object_object_add(jo, "VOLUME", json_object_new_string(blk->volume));
+    for (i = 0; i < hs->nhosts; i++) {
+      if (!only || only == &hs->hosts[i]) {
+        json_object_array_add(ja, gbHostMetricsToJson(&hs->hosts[i]));
+      }
+    }
+    json_object_object_add(jo, "HOSTS", ja);
+    json_object_object_add(jo, "RESULT", json_object_new_string("SUCCESS"));
+    ret = GB_ASPRINTF(&reply->out, "%s\n",
+                      json_object_to_json_string_ext(jo,
+                                     mapJsonFlagToJsonCstring(blk->json_resp)));
+    json_object_put(jo);
+    return ret == -1 ? -1 : 0;
+  }
+
+  for (i = 0; i < hs->nhosts && ret != -1; i++) {
+    gbHost *h = &hs->hosts[i];
+
+    if (only && only != h) {
+      continue;
+    }
+    ret = gbAppend(&reply->out, "%sHOST: %s\nDAEMON: %s\n%s%s%s%s",
+                   reply->out ? "\n" : "", h->addr,
+                   gbHostDaemonLookup[h->daemon],
+                   h->error[0] ? "ERROR: " : "", h->error,
+                   h->error[0] ? "\n" : "", h->metrics ? h->metrics : "");
+  }
+  if (ret != -1) {
+    ret = gbAppend(&reply->out, "RESULT: SUCCESS\n");
+  }
+  return ret == -1 ? -1 : 0;
+}
+
+
+static blockResponse *
+block_host_metrics_cli_1_svc_st(blockHostsCli *blk, struct svc_req *rqstp)
+{
+  blockResponse *reply = NULL;
+  struct glfs *glfs;
+  struct glfs_fd *lkfd = NULL;
+  gbHosts hs = {blk->volume, 0, NULL};
+  gbHost *only = NULL;
+  pthread_t *tid = NULL;
+  size_t i;
+  int errCode = 0;
+  char *errMsg = NULL;
+
+
+  LOG("mgmt", GB_LOG_INFO, "host metrics cli request, volume=%s host=%s",
+      blk->volume, blk->host[0] ? blk->host : "*");
+
+  if (GB_ALLOC(reply) < 0) {
+    return NULL;
+  }
+
+  glfs = glusterBlockVolumeInit(blk->volume, &errCode, &errMsg);
+  if (!glfs) {
+    goto optfail;
+  }
+  lkfd = glusterBlockOpenMetaLockFile(glfs, blk->volume, &errCode, &errMsg);
+  if (!lkfd && errCode != ENOENT) {
+    goto optfail;
+  }
+  if (lkfd) {
+    GB_METALOCK_RO_OR_GOTO(lkfd, blk->volume, errCode, errMsg, optfail);
+    gbHostsRead(glfs, blk->volume, &hs, &errCode, &errMsg);
+    GB_METAUNLOCK(lkfd, blk->volume, errCode, errMsg);
+    if (errCode) {
+      goto optfail;
+    }
+  } else {
+    errCode = 0;
+    GB_FREE(errMsg);
+  }
+
+  if (blk->host[0]) {
+    for (i = 0; i < hs.nhosts; i++) {
+      if (!strcmp(hs.hosts[i].addr, blk->host)) {
+        only = &hs.hosts[i];
+      }
+    }
+    if (!only) {
+      errCode = ENOENT;
+      GB_ASPRINTF(&errMsg, "host %s does not export block devices of "
+                  "volume %s", blk->host, blk->volume);
+      goto optfail;
+    }
+  }
+
+  /* the metadata is read, ask the hosts without the lock, in parallel */
+  if (only) {
+    gbHostMetricsQuery(only);
+  } else if (hs.nhosts && GB_ALLOC_N(tid, hs.nhosts) >= 0) {
+    for (i = 0; i < hs.nhosts; i++) {
+      pthread_create(&tid[i], NULL, gbHostMetricsQuery, &hs.hosts[i]);
+    }
+    for (i = 0; i < hs.nhosts; i++) {
+      pthread_join(tid[i], NULL);
+    }
+    GB_FREE(tid);
+  } else {
+    for (i = 0; i < hs.nhosts; i++) {
+      gbHostMetricsQuery(&hs.hosts[i]);
+    }
+  }
+
+  errCode = gbHostMetricsFormat(blk, &hs, only, reply) ? ENOMEM : 0;
+
+ optfail:
+  LOG("mgmt", ((!!errCode) ? GB_LOG_ERROR : GB_LOG_INFO),
+      "host metrics cli return %s, volume=%s", errCode ? "failure" : "success",
+      blk->volume);
+
+  if (lkfd && glfs_close(lkfd) != 0) {
+    LOG("mgmt", GB_LOG_ERROR, "glfs_close(%s): on volume %s failed[%s]",
+        GB_TXLOCKFILE, blk->volume, strerror(errno));
+  }
+  if (errCode) {
+    if (errCode < 0) {
+      errCode = GB_DEFAULT_ERRCODE;
+    }
+    GB_FREE(reply->out);
+    blockFormatErrorResponse(HOST_METRICS_SRV, blk->json_resp, errCode,
+                             errMsg ? errMsg : GB_DEFAULT_ERRMSG, reply);
+  }
+  reply->exit = errCode;
+
+  gbHostsFree(&hs);
+  GB_FREE(errMsg);
+  return reply;
+}
+
+
+bool_t
+block_host_metrics_cli_1_svc(blockHostsCli *blk, blockResponse *reply,
+                             struct svc_req *rqstp)
+{
+  int ret;
+
+  GB_RPC_CALL(host_metrics_cli, blk, reply, rqstp, ret);
   return ret;
 }
 

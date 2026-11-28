@@ -11,7 +11,7 @@
 #                        http://localhost:9090/gluster-block (admin / admin)
 #   make devel-install   level 3, on a node: ~/.local/share/cockpit/gluster-block -> dist
 #   make watch RSYNC=node1   level 3 from here: rebuild and copy dist/ to node1 on changes
-#   make screenshots     every page in the scenarios, test-results/screenshots/
+#   make screenshots     every page in the scenarios, test-results/screenshots/<lang>/<theme>/<scenario>/<form>.png
 #   make rpm             ../build/cockpit/rpms/cockpit-gluster-block-*.noarch.rpm
 
 ENGINE ?= $(shell command -v podman || command -v docker)

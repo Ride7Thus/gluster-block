@@ -2,11 +2,12 @@
 //
 // Every page in the scenarios of the mock: it renders, shows what the
 // scenario is about, logs no JavaScript error; a screenshot of each goes to
-// test-results/screenshots/<scenario>-<lang>-<theme>-<page>.png for review.
+// test-results/screenshots/<lang>/<theme>/<scenario>/<form>.png for review
+// (shots.mjs).
 
 import { expect, test } from "@playwright/test";
 
-const SHOTS = "test-results/screenshots";
+import { shot as takeShot } from "./shots.mjs";
 const RUNS = [
     ...["healthy", "big", "wide", "host-down", "maintenance", "mixed-versions", "errors", "slow", "apid-down"]
         .map(s => ({ scenario: s, lang: "en", theme: "light" })),
@@ -34,10 +35,7 @@ for (const run of RUNS) {
             localStorage.setItem("gb-dev-scenario", scenario);
         }, [run.theme, run.scenario]);
 
-        const shot = async what => {
-            await page.waitForTimeout(300);
-            await page.screenshot({ path: `${SHOTS}/${name}-${what}.png`, fullPage: true });
-        };
+        const shot = form => takeShot(page, run, form);
         const slow = run.scenario === "slow" ? 15000 : 5000;
 
         await page.goto(`/gluster-block/index.html?scenario=${run.scenario}#/`);
@@ -92,11 +90,32 @@ for (const run of RUNS) {
             await ioHeader.click();
         }
 
-        await page.getByRole("tab").nth(2).click();
+        /* the second view of a tab: its menu on hover */
+        const view = async (tab, key) => {
+            await page.locator(`[data-tab="${tab}"]`).hover();
+            await expect(page.locator(`#gb-view-${key}`)).toBeVisible();
+            if (run.scenario === "healthy" && run.lang === "en" && run.theme === "light")
+                await shot(`menu-${tab}`);
+            await page.locator(`#gb-view-${key}`).click();
+            await expect(page.locator(".gb-tab-menu")).toHaveCount(0);
+        };
+
+        await view("hosts", "paths");
         await page.waitForTimeout(run.scenario === "slow" ? 6000 : 500);
         await shot("paths");
 
-        await page.getByRole("tab").nth(3).click();
+        /* metrics: two writes of the tcmu-runner file (every 5 s in the mock) for rates */
+        await view("blocks", "metrics");
+        const rates = ["healthy", "host-down", "wide"].includes(run.scenario);
+        await page.waitForTimeout(rates ? 12000 : run.scenario === "slow" ? 6000 : 1000);
+        await shot("metrics");
+        if (run.scenario === "mixed-versions") {
+            await page.locator(".gb-host-select select").selectOption("192.168.10.13");
+            await page.waitForTimeout(1000);
+            await shot("metrics-old-host");
+        }
+
+        await page.getByRole("tab").nth(2).click();
         await page.waitForTimeout(run.scenario === "slow" ? 6000 : 500);
         await shot("operations");
 

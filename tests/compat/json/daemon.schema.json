@@ -176,6 +176,54 @@
       }
     },
 
+    "host_metrics": {
+      "description": "hosts <volume> [<host>] metrics --json",
+      "type": "object",
+      "required": ["VOLUME", "HOSTS", "RESULT"],
+      "properties": {
+        "VOLUME": {"type": "string"},
+        "HOSTS": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["HOST", "DAEMON", "ERROR", "SOURCES", "TYPES", "SAMPLES"],
+            "properties": {
+              "HOST": {"type": "string"},
+              "DAEMON": {"type": "string"},
+              "ERROR": {"type": ["string", "null"]},
+              "SOURCES": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["NAME", "STATE", "AGE-SEC", "PATH"],
+                  "properties": {
+                    "NAME": {"type": "string"},
+                    "STATE": {"type": "string"},
+                    "AGE-SEC": {"type": ["integer", "null"]},
+                    "PATH": {"type": ["string", "null"]}
+                  }
+                }
+              },
+              "TYPES": {"type": "object", "additionalProperties": {"type": "string"}},
+              "SAMPLES": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["NAME", "LABELS", "VALUE"],
+                  "properties": {
+                    "NAME": {"type": "string"},
+                    "LABELS": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "VALUE": {"type": ["number", "null"]}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "RESULT": {"const": "SUCCESS"}
+      }
+    },
+
     "operation": {
       "type": "object",
       "required": ["OPERATION", "OPERATION-ID", "NAME", "GBID", "NODE", "STATE",

@@ -124,6 +124,17 @@ They are tested with `promtool test rules`
 checks the rules, the example configuration, the dashboard and metrics files
 in containers, CI runs it on the files of the functional tests.
 
+## Without Prometheus
+
+`gluster-block hosts <volume> [<host>] metrics [--json]` reads the metrics
+files of the hosts of a volume through gluster-blockd of each host (port
+24010): tcmu-runner (`metrics_file` of `/etc/tcmu/tcmu.conf`),
+gluster-blockd (`GB_METRICS_FILE`) and `lio.prom` next to the tcmu-runner
+file, only the lines of the blocks of the volume and of the host.
+gluster-block-apid serves the same as `GET
+/api/v1/volumes/<volume>/hosts/<host>/metrics`, the Cockpit plugin shows it
+in its metrics tab. Hosts with an older gluster-blockd answer `old-version`.
+
 ## Troubleshooting
 
 - No file: `GB_METRICS_FILE` must be an absolute path in a directory that

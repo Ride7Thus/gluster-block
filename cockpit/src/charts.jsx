@@ -114,16 +114,21 @@ export function Sparkline({ samples, cmds }) {
     );
 }
 
-export function ThroughputChart({ samples }) {
+/*
+ * @samples: cumulative MB, the rates are computed; or @points: values per
+ * time already ({t ms, read, write}) with their @title and @fmt (value ->
+ * text, also the axis), e.g. commands per second or latency.
+ */
+export function ThroughputChart({ samples, points, title = _("Throughput"), fmt = formatRate }) {
     const [hover, setHover] = React.useState(null);
     const W = CHART_W, H = 200, top = 12, bottom = 28, left = 64, right = 12;
     const plotW = W - left - right, plotH = H - top - bottom;
-    const pts = rates(samples);
+    const pts = (points || rates(samples)).filter(p => p.read !== null && p.write !== null);
 
     if (pts.length < 2) {
         return (
             <div className="gb-io gb-pathio">
-                <div className="gb-pathio-head"><strong>{_("Throughput")}</strong><IoLegend /></div>
+                <div className="gb-pathio-head"><strong>{title}</strong><IoLegend /></div>
                 <p className="pf-v5-u-color-200 pf-v5-u-font-size-sm">
                     {_("Collecting samples: the throughput shows after a few refreshes.")}
                 </p>
@@ -132,7 +137,7 @@ export function ThroughputChart({ samples }) {
     }
 
     const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-    const max = Math.max(0.1, ...pts.flatMap(p => [p.read, p.write]));
+    const max = Math.max(points ? 1e-9 : 0.1, ...pts.flatMap(p => [p.read, p.write]));
     const step = niceStep(max);
     const ticks = [];
     for (let v = 0; v <= max + step * 0.999; v += step)
@@ -142,7 +147,7 @@ export function ThroughputChart({ samples }) {
     const y = v => top + plotH - (plotH * v) / yMax;
     const line = k => pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[k]).toFixed(1)}`).join(" ");
     const area = k => `${line(k)} L${x(t1).toFixed(1)},${y(0)} L${x(t0).toFixed(1)},${y(0)} Z`;
-    const rate = formatRate;
+    const rate = fmt;
 
     const onMove = e => {
         const r = e.currentTarget.getBoundingClientRect();
@@ -157,9 +162,9 @@ export function ThroughputChart({ samples }) {
     const xTicks = [t0, t0 + (t1 - t0) / 2, t1];
 
     return (
-        <div className="gb-io gb-pathio" role="group" aria-label={_("Throughput")}>
+        <div className="gb-io gb-pathio" role="group" aria-label={title}>
             <div className="gb-pathio-head">
-                <strong>{_("Throughput")}</strong>
+                <strong>{title}</strong>
                 <IoLegend />
             </div>
             <svg className="gb-colchart" width={W} height={H} viewBox={`0 0 ${W} ${H}`}

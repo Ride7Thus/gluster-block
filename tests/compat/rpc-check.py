@@ -431,7 +431,7 @@ def self_test(current, use_rpcgen):
         ("drop the last field",
          r"(struct blockReload \{\s*char\s+block_name\[255\];)\s*char\s+gbid\[127\];", r"\1"),
         ("renumber a procedure",
-         r"BLOCK_HOST_TPG\(blockHostTpg\) = 11;", "BLOCK_HOST_TPG(blockHostTpg) = 12;"),
+         r"BLOCK_HOST_TPG\(blockHostTpg\) = 11;", "BLOCK_HOST_TPG(blockHostTpg) = 99;"),
         ("remove a procedure",
          r"\s*blockResponse BLOCK_RELOAD_CLI\(blockReloadCli\) = 9;", ""),
         ("change an argument",

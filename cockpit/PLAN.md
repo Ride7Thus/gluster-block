@@ -744,6 +744,47 @@ Grafana сразу (В5): `extras/monitoring/gluster-block-dashboard.json`:
 7. `metrics: per host tcmu-runner and gluster-blockd metrics` —
    `BLOCK_HOST_METRICS` + capability, `hosts ... metrics`, эндпоинт API,
    вкладка метрик в плагине, тест смешанного кластера (§7.3 п.5).
+   **Сделано (2026-11-28), ждёт ревью UI:**
+   - RPC: `BLOCK_HOST_METRICS(blockHostStatus) = 12` (хосты),
+     `BLOCK_HOST_METRICS_CLI(blockHostsCli) = 18` (`GB_CLI_RPC_REV` 18),
+     существующие структуры; capability `host_metrics`;
+   - хост читает `metrics_file` из `/etc/tcmu/tcmu.conf`, свой
+     `GB_METRICS_FILE`, `lio.prom` рядом с файлом tcmu-runner; оставляет
+     строки блоков тома (`device`, `block`, `target` с gbid, `volume`) и
+     хоста, HELP/TYPE только у семейств с образцами; секции
+     `## SOURCE <name> ok|off|absent|unreadable <age> <path>`;
+   - CLI `hosts <vol> [<host>] metrics [--json]` (хосты параллельно, JSON с
+     разобранными образцами), API 1.3 `GET .../hosts/{host}/metrics`,
+     feature `host_metrics`, контракт и схема JSON демона;
+   - попутно: отказ по capability был `-1` → 500; теперь `ENOTSUP` →
+     409 `not_supported` (контракт); строки лога apid — печатный ASCII
+     (сырые байты метода из запроса ломали AUDIT, нашёл случайный ввод);
+   - смешанный кластер: `GB_TEST_OLD="v0.5.33 v0.5.27"` (по умолчанию в
+     run.sh и CI, кэш по тегу): хосты собираются из тегов, `test_mixed.py`
+     — 0.5.33: блоки и prio-path работают, метрики old-version, feature
+     `host_metrics` убрана; 0.5.27: old-version в hosts и metrics,
+     prio_path/rebalance/maintenance убраны, prio-path → 409
+     `not_supported` без изменений, resize работает;
+   - плагин: вкладка «Метрики» — хост, состояние файлов (возраст,
+     устаревший, не настроен, нет файла), по блокам IOPS, МБ/с, p99
+     задержки, в обработке, ошибки I/O, блокировка (обслуживает I/O /
+     резерв), восстановление; для выбранного блока графики скорости,
+     команд и p99 и ошибки (статусы, ошибки gluster, тайм-ауты, потери
+     соединения/блокировки); карточка gluster-blockd; старый и
+     недоступный хост; `src/prom.js` (снимок на запись файла, скорости по
+     его времени, квантили как histogram_quantile) с unit-тестами, в т.ч.
+     на фикстуре настоящего apid.
+
+   **Ревью UI (2026-11-28), в этом же коммите:**
+   - вкладки: «Блочные устройства ⌄» (Устройства, Метрики), «Хосты ⌄»
+     (Хосты, Основные пути), «Операции»; меню при наведении (ArrowDown,
+     Esc с клавиатуры), клик по вкладке — первый раздел, меню остаётся,
+     пока указатель над вкладкой; у второго раздела заголовок; адреса
+     `?tab=` прежние;
+   - основные пути сгруппированы по хостам: хост → его блоки и приоритет,
+     меню переноса в каждой строке;
+   - скриншоты: `test-results/screenshots/<lang>/<theme>/<scenario>/<form>.png`
+     (`test/ui/shots.mjs`).
 8. `release: 0.5.N` — README/docs итог, BACKLOG, удаление этого PLAN.md,
    версия. Перед ним — проверка на 3-узловом кластере.
 

@@ -24,13 +24,15 @@ const GIB = 1024 * MIB;
 const VERSION = "0.5.34";
 const CAPS = ["create", "create_ha", "create_prealloc", "create_auth", "delete", "delete_force",
               "modify", "modify_auth", "json", "replace", "modify_size", "create_ring_buffer",
-              "create_load_balance", "modify_prio", "host_maintenance"];
-const OLD_CAPS = CAPS.filter(c => !["modify_prio", "host_maintenance"].includes(c));
+              "create_load_balance", "modify_prio", "host_maintenance", "host_metrics"];
+/* mixed-versions: a host of 0.5.27, without what came later */
+const OLD_CAPS = CAPS.filter(c => !["modify_prio", "host_maintenance", "host_metrics"].includes(c));
 const FEATURES = {
     volumes: [], block_create: ["create"], block_delete: ["delete"], async_delete: ["delete"],
     block_resize: ["modify_size"], block_auth: ["create_auth", "modify_auth"],
     prio_path: ["modify_prio"], rebalance: ["modify_prio"],
     host_maintenance: ["host_maintenance", "modify_prio"],
+    host_metrics: ["host_metrics"],
 };
 
 /* the same pseudo random numbers every time */
@@ -337,6 +339,102 @@ function blockJson(c, b) {
     };
 }
 
+/* buckets of tcmu_command_duration_seconds and the share of commands under each */
+const LAT_BUCKETS = ["0.0001", "0.0005", "0.001", "0.005", "0.01", "0.05", "0.1", "0.5", "1", "5", "30", "+Inf"];
+const LAT_SHARE = [0, 0.04, 0.35, 0.82, 0.93, 0.985, 0.996, 0.999, 1, 1, 1, 1];
+
+/*
+ * GET .../hosts/<host>/metrics: what tcmu-runner (written every 5 s here),
+ * gluster-blockd and LIO of the host report about the blocks of the volume
+ */
+function hostMetricsJson(c, h) {
+    const base = { volume: "vmstore", host: h.host, types: {}, samples: [], sources: [] };
+    if (h.daemon === "unreachable")
+        return { ...base, daemon: "unreachable", error: "connection timed out after 3s" };
+    if (h.daemon === "old-version")
+        return { ...base, daemon: "old-version", error: "gluster-blockd is too old to report its metrics" };
+
+    const t = Math.floor(c.now / 5) * 5;
+    const age = c.now - t;
+    const up = t - c.started + 600;      /* tcmu-runner runs longer than the page */
+    const samples = [];
+    const types = {};
+    const add = (name, type, labels, value) => {
+        types[name.replace(/_(bucket|sum|count)$/, "")] = type;
+        samples.push({ name, labels, value });
+    };
+    const dir = "/var/lib/node_exporter/textfile_collector";
+    const deadHost = c.hosts.find(x => x.daemon === "unreachable")?.host;
+
+    add("tcmu_runner_info", "gauge", { version: "1.6.3" }, 1);
+    add("tcmu_metrics_timestamp_seconds", "gauge", {}, t);
+    const mine = c.blocks.filter(b => b.hosts.includes(h.host));
+    add("tcmu_devices", "gauge", {}, mine.length);
+    mine.forEach((b, i) => {
+        const d = { device: b.name, handler: "glfs" };
+        const prio = b.prio === h.host && h.maintenance === "active";
+        /* commands through this path: I/O only on the prio path, the path checker everywhere */
+        const reads = prio ? 50000 + 7000 * i + grow(up, 300 + 40 * i, 900, 25) : 0;
+        const writes = prio ? 20000 + 3000 * i + grow(up, 120 + 15 * i, 400, 31) : 0;
+        const tur = Math.floor(up / 5);
+        add("tcmu_device_info", "gauge", { ...d, hba: `user_${i + 1}` }, 1);
+        add("tcmu_device_size_bytes", "gauge", d, b.size);
+        for (const st of ["unknown", "unlocked", "read_locking", "read_locked", "write_locking", "write_locked"])
+            add("tcmu_lock_state", "gauge", { ...d, state: st }, st === (prio ? "write_locked" : "unlocked") ? 1 : 0);
+        add("tcmu_in_recovery", "gauge", d, 0);
+        add("tcmu_inflight_commands", "gauge", d, prio ? Math.round(3 + 2 * Math.sin(up / 7 + i)) : 0);
+        add("tcmu_alua_access_state", "gauge", { ...d, group: "glfs_tg_pt_gp_ao", state: "active_optimized" }, 1);
+        add("tcmu_alua_access_state", "gauge", { ...d, group: "glfs_tg_pt_gp_ano", state: "active_nonoptimized" }, 1);
+        add("tcmu_commands_total", "counter", { ...d, op: "read", status: "ok" }, reads);
+        add("tcmu_commands_total", "counter", { ...d, op: "write", status: "ok" }, writes);
+        add("tcmu_commands_total", "counter", { ...d, op: "other", status: "ok" }, tur);
+        add("tcmu_bytes_total", "counter", { ...d, direction: "read" }, reads * 65536);
+        add("tcmu_bytes_total", "counter", { ...d, direction: "write" }, writes * 65536);
+        for (const [op, n] of [["read", reads], ["write", writes]]) {
+            /* writes are a bit slower: their share lags one bucket */
+            const share = op === "read" ? LAT_SHARE : [0, ...LAT_SHARE.slice(0, -2), 1];
+            LAT_BUCKETS.forEach((le, k) =>
+                add("tcmu_command_duration_seconds_bucket", "histogram", { ...d, op, le }, Math.floor(n * share[k])));
+            add("tcmu_command_duration_seconds_sum", "histogram", { ...d, op }, n * 0.0021);
+            add("tcmu_command_duration_seconds_count", "histogram", { ...d, op }, n);
+        }
+        add("tcmu_cmd_timed_out_total", "counter", d, 0);
+        add("tcmu_lock_lost_total", "counter", d, 0);
+        /* a host of the block went away: the others lost their connection to it and saw errors */
+        const hit = deadHost && b.hosts.includes(deadHost) && prio;
+        add("tcmu_conn_lost_total", "counter", d, hit ? 1 : 0);
+        if (hit) {
+            add("tcmu_commands_total", "counter", { ...d, op: "read", status: "timeout" }, 3);
+            add("tcmu_commands_total", "counter", { ...d, op: "write", status: "busy" }, 41);
+            add("tcmu_glfs_errors_total", "counter", { ...d, op: "read", errno: "ENOTCONN" }, 7);
+            add("tcmu_glfs_errors_total", "counter", { ...d, op: "flush", errno: "ETIMEDOUT" }, 2);
+        }
+    });
+
+    /* gluster-blockd of the host, not in "big": its metrics are off there */
+    const blockd = c.name !== "big";
+    if (blockd) {
+        add("gluster_block_info", "gauge", { version: h.version || VERSION }, 1);
+        add("gluster_block_requests_total", "counter", { op: "create", source: "cli", result: "ok" }, 12);
+        add("gluster_block_requests_total", "counter", { op: "create", source: "cli", result: "fail" }, 1);
+        add("gluster_block_operations_running", "gauge", { op: "create" }, c.ops.current ? 1 : 0);
+        add("gluster_block_targetcli_runs_total", "counter", { result: "ok" }, 40);
+        for (const s of ["tcmu-runner", "gluster-block-target", "glusterd", "rpcbind"])
+            add("gluster_block_service_up", "gauge", { service: s }, 1);
+    }
+
+    return {
+        ...base, daemon: "up", error: null, types, samples,
+        sources: [
+            { name: "tcmu-runner", state: "ok", age_sec: age, path: `${dir}/tcmu_runner.prom` },
+            blockd ? { name: "gluster-blockd", state: "ok", age_sec: age + 2, path: `${dir}/gluster_block.prom` }
+                : { name: "gluster-blockd", state: "off", age_sec: null, path: null },
+            c.name === "healthy" ? { name: "lio", state: "ok", age_sec: age + 1, path: `${dir}/lio.prom` }
+                : { name: "lio", state: "absent", age_sec: null, path: `${dir}/lio.prom` },
+        ],
+    };
+}
+
 function hostJson(c, h, detail) {
     const mine = c.blocks.filter(b => b.hosts.includes(h.host));
     const up = h.daemon === "up";
@@ -378,7 +476,7 @@ function hostJson(c, h, detail) {
 export function answer(c, segs, query = {}) {
     const vol = segs[2];
     const hostOf = name => c.hosts.find(h => h.host === name);
-    const index = { api_version: "1.2", apid_version: VERSION };
+    const index = { api_version: "1.3", apid_version: VERSION };
 
     if (segs.length === 0)
         return ok(index);
@@ -443,8 +541,13 @@ export function answer(c, segs, query = {}) {
             return ok({ volume: v.name, healthy, hosts });
         }
         const h = hostOf(s[3]);
-        return h ? ok(hostJson(c, h, true))
-            : err(404, "host_not_found", `host ${s[3]} exports no block devices of volume ${v.name}`, 2);
+        if (!h)
+            return err(404, "host_not_found", `host ${s[3]} exports no block devices of volume ${v.name}`, 2);
+        if (s.length === 5 && s[4] === "metrics")
+            return ok(hostMetricsJson(c, h));
+        if (s.length === 4)
+            return ok(hostJson(c, h, true));
+        return err(404, "not_found", "no such resource");
     }
     if (s[2] === "operations") {
         if (s.length === 3)
@@ -744,8 +847,10 @@ export function samplePaths(c) {
                    `/api/v1/volumes/vmstore/blocks/${b}`, "/api/v1/volumes/vmstore/blocks/nosuch",
                    "/api/v1/volumes/vmstore/hosts", "/api/v1/volumes/vmstore/hosts/10.0.0.99",
                    "/api/v1/volumes/vmstore/operations", "/api/v1/volumes/vmstore/operations/" + c.ops.last.id];
-    for (const h of c.hosts)
+    for (const h of c.hosts) {
         paths.push(`/api/v1/volumes/vmstore/hosts/${h.host}`);
+        paths.push(`/api/v1/volumes/vmstore/hosts/${h.host}/metrics`);
+    }
     if (c.ops.current)
         paths.push(`/api/v1/volumes/vmstore/operations/${c.ops.current.id}`);
     return paths;

@@ -320,6 +320,7 @@ static const apiFeature apiFeatures[] = {
   {"prio_path",        {"modify_prio", NULL}},
   {"rebalance",        {"modify_prio", NULL}},
   {"host_maintenance", {"host_maintenance", "modify_prio", NULL}},
+  {"host_metrics",     {"host_metrics", NULL}},
   {NULL,               {NULL}},
 };
 
@@ -983,6 +984,102 @@ apiV1Hosts(apiRequest *req, apiResponse *resp)
   json_object_object_add(jo, "healthy",
                          json_object_new_boolean(apiJsonBool(c.json, "HEALTHY", false)));
   json_object_object_add(jo, "hosts", out);
+  apiCallFree(&c);
+  apiRespond(resp, MHD_HTTP_OK, jo);
+}
+
+
+/*
+ * GET volumes/<v>/hosts/<h>/metrics: the metrics files of a host for the
+ * blocks of the volume (tcmu-runner, gluster-blockd, LIO), parsed
+ */
+static void
+apiV1HostMetrics(apiRequest *req, apiResponse *resp)
+{
+  const char *host = req->seg[3];
+  json_object *jo, *h, *v, *src, *samples, *types;
+  apiCall c;
+  size_t i, n;
+
+
+  if (!apiBlockHostingVolume(req->seg[1], resp)) {
+    return;
+  }
+  apiDaemonHostMetrics(req->seg[1], host, &c);
+  if (apiCallFailed(&c, resp)) {
+    if (resp->status == MHD_HTTP_NOT_FOUND) {
+      apiError(resp, MHD_HTTP_NOT_FOUND, "host_not_found", ENOENT,
+               "host %s exports no block devices of volume %s", host, req->seg[1]);
+    }
+    apiCallFree(&c);
+    return;
+  }
+  v = apiJsonGet(c.json, "HOSTS");
+  h = v && json_object_array_length(v) ? json_object_array_get_idx(v, 0) : NULL;
+  if (!h) {
+    apiError(resp, MHD_HTTP_NOT_FOUND, "host_not_found", ENOENT,
+             "host %s exports no block devices of volume %s", host, req->seg[1]);
+    apiCallFree(&c);
+    return;
+  }
+
+  jo = json_object_new_object();
+  json_object_object_add(jo, "volume", json_object_new_string(req->seg[1]));
+  json_object_object_add(jo, "host", apiStrOrNull(apiJsonStr(h, "HOST")));
+  json_object_object_add(jo, "daemon", apiStrOrNull(apiJsonStr(h, "DAEMON")));
+  json_object_object_add(jo, "error", apiStrOrNull(apiJsonStr(h, "ERROR")));
+
+  src = json_object_new_array();
+  v = apiJsonGet(h, "SOURCES");
+  n = v && json_object_is_type(v, json_type_array) ? json_object_array_length(v) : 0;
+  for (i = 0; i < n; i++) {
+    json_object *s = json_object_array_get_idx(v, i);
+    json_object *o = json_object_new_object();
+
+    json_object_object_add(o, "name", apiStrOrNull(apiJsonStr(s, "NAME")));
+    json_object_object_add(o, "state", apiStrOrNull(apiJsonStr(s, "STATE")));
+    json_object_object_add(o, "age_sec", apiIntOrNull(s, "AGE-SEC", false));
+    json_object_object_add(o, "path", apiStrOrNull(apiJsonStr(s, "PATH")));
+    json_object_array_add(src, o);
+  }
+  json_object_object_add(jo, "sources", src);
+
+  types = json_object_new_object();
+  v = apiJsonGet(h, "TYPES");
+  if (v && json_object_is_type(v, json_type_object)) {
+    json_object_object_foreach(v, fam, type) {
+      if (json_object_is_type(type, json_type_string)) {
+        json_object_object_add(types, fam, json_object_new_string(json_object_get_string(type)));
+      }
+    }
+  }
+  json_object_object_add(jo, "types", types);
+
+  samples = json_object_new_array();
+  v = apiJsonGet(h, "SAMPLES");
+  n = v && json_object_is_type(v, json_type_array) ? json_object_array_length(v) : 0;
+  for (i = 0; i < n; i++) {
+    json_object *s = json_object_array_get_idx(v, i);
+    json_object *labels = apiJsonGet(s, "LABELS");
+    json_object *val = apiJsonGet(s, "VALUE");
+    json_object *o = json_object_new_object();
+    json_object *l = json_object_new_object();
+
+    if (labels && json_object_is_type(labels, json_type_object)) {
+      json_object_object_foreach(labels, k, lv) {
+        json_object_object_add(l, k, json_object_new_string(json_object_get_string(lv)));
+      }
+    }
+    json_object_object_add(o, "name", apiStrOrNull(apiJsonStr(s, "NAME")));
+    json_object_object_add(o, "labels", l);
+    json_object_object_add(o, "value",
+                           val && (json_object_is_type(val, json_type_double) ||
+                                   json_object_is_type(val, json_type_int)) ?
+                           json_object_new_double(json_object_get_double(val)) : NULL);
+    json_object_array_add(samples, o);
+  }
+  json_object_object_add(jo, "samples", samples);
+
   apiCallFree(&c);
   apiRespond(resp, MHD_HTTP_OK, jo);
 }
@@ -1802,6 +1899,8 @@ static const apiRoute apiRoutes[] = {
   {{"volumes", "*", "hosts", "*"},      4, apiV1Hosts, NULL, NULL, NULL, true, "GET"},
   {{"volumes", "*", "hosts", "*", "maintenance"},
                                         5, NULL, apiV1Maintenance, NULL, NULL, true, "POST"},
+  {{"volumes", "*", "hosts", "*", "metrics"},
+                                        5, apiV1HostMetrics, NULL, NULL, NULL, true, "GET"},
   {{"volumes", "*", "operations"},      3, apiV1Operations, NULL, NULL, NULL, true, "GET"},
   {{"volumes", "*", "operations", "*"}, 4, apiV1Operation1, NULL, NULL, NULL, true, "GET"},
 };

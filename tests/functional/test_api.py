@@ -18,6 +18,7 @@ $GB_TEST_OUT/fixtures for the tests of the Cockpit plugin.
 """
 
 import os
+import subprocess
 import sys
 import time
 import unittest
@@ -28,6 +29,49 @@ from gbtest import (HOSTS, OUT, api, check_api, check_daemon, cli, record, sh,  
                     wait_operation)
 
 VOL = "rv"
+
+# the format of tcmu-runner (feature/metrics) and lio-stats.sh, cut down
+TCMU_PROM = """\
+# HELP tcmu_runner_info tcmu-runner version
+# TYPE tcmu_runner_info gauge
+tcmu_runner_info{version="1.6.3"} 1
+# HELP tcmu_metrics_timestamp_seconds Unix time the file was written
+# TYPE tcmu_metrics_timestamp_seconds gauge
+tcmu_metrics_timestamp_seconds 1795859000
+# HELP tcmu_metrics_export_duration_seconds Duration of the previous export
+# TYPE tcmu_metrics_export_duration_seconds gauge
+tcmu_metrics_export_duration_seconds NaN
+# HELP tcmu_device_size_bytes Device size
+# TYPE tcmu_device_size_bytes gauge
+tcmu_device_size_bytes{device="b1",handler="glfs"} 16777216
+tcmu_device_size_bytes{device="b2",handler="glfs"} 33554432
+tcmu_device_size_bytes{device="other",handler="glfs"} 1048576
+# HELP tcmu_lock_state State of the exclusive lock
+# TYPE tcmu_lock_state gauge
+tcmu_lock_state{device="b1",handler="glfs",state="write_locked"} 1
+tcmu_lock_state{device="b1",handler="glfs",state="unlocked"} 0
+# HELP tcmu_commands_total Completed SCSI commands
+# TYPE tcmu_commands_total counter
+tcmu_commands_total{device="b1",handler="glfs",op="read",status="ok"} 1234
+tcmu_commands_total{device="b1",handler="glfs",op="write",status="ok"} 567
+tcmu_commands_total{device="other",handler="glfs",op="read",status="ok"} 99
+# HELP tcmu_command_duration_seconds Latency inside tcmu-runner
+# TYPE tcmu_command_duration_seconds histogram
+tcmu_command_duration_seconds_bucket{device="b1",handler="glfs",op="read",le="0.001"} 1000
+tcmu_command_duration_seconds_bucket{device="b1",handler="glfs",op="read",le="+Inf"} 1234
+tcmu_command_duration_seconds_sum{device="b1",handler="glfs",op="read"} 1.5
+tcmu_command_duration_seconds_count{device="b1",handler="glfs",op="read"} 1234
+# HELP tcmu_only_other A family of another device only
+# TYPE tcmu_only_other gauge
+tcmu_only_other{device="other",handler="glfs"} 1
+"""
+
+LIO_PROM = """\
+# HELP lio_lu_commands_total SCSI commands received by the backstore
+# TYPE lio_lu_commands_total counter
+lio_lu_commands_total{hba="user_1",device="b1"} 2000
+lio_lu_commands_total{hba="user_2",device="other"} 5
+"""
 
 
 class ApiReadTest(unittest.TestCase):
@@ -229,8 +273,63 @@ class ApiReadTest(unittest.TestCase):
             self.assertIn(b["alua"], ("ao", "ano"))
             self.assertEqual(b["alua"] == "ao", b["prio"])
 
+        self.get("/api/v1/volumes/%s/hosts/10.250.250.250/metrics" % VOL, status=404)
         self.get("/api/v1/volumes/%s/hosts/10.250.250.250" % VOL, status=404,
                  fixture="error-host-not-found")
+
+    def test_32_host_metrics(self):
+        # what tcmu-runner and lio-stats.sh would write (setup.sh points
+        # tcmu.conf here); device "other" is no block of the volume
+        metrics = os.path.join(OUT, "metrics")
+        with open(os.path.join(metrics, "tcmu_runner.prom.tmp"), "w") as f:
+            f.write(TCMU_PROM)
+        os.rename(os.path.join(metrics, "tcmu_runner.prom.tmp"),
+                  os.path.join(metrics, "tcmu_runner.prom"))
+        with open(os.path.join(metrics, "lio.prom"), "w") as f:
+            f.write(LIO_PROM)
+
+        rc, raw = cli("hosts", VOL, HOSTS[1], "metrics")
+        self.assertEqual(rc, 0, raw)
+        check_daemon(raw, "host_metrics")
+        record("daemon-host-metrics", raw)
+        self.assertEqual(len(raw["HOSTS"]), 1)
+
+        doc = self.get("/api/v1/volumes/%s/hosts/%s/metrics" % (VOL, HOSTS[1]),
+                       schema="HostMetrics", fixture="host-metrics")
+        self.assertEqual(doc["daemon"], "up")
+        sources = {s["name"]: s for s in doc["sources"]}
+        self.assertEqual(sorted(sources), ["gluster-blockd", "lio", "tcmu-runner"])
+        for s in sources.values():
+            self.assertEqual(s["state"], "ok", s)
+            self.assertGreaterEqual(s["age_sec"], 0)
+        names = {s["name"] for s in doc["samples"]}
+        self.assertIn("tcmu_runner_info", names)
+        self.assertIn("tcmu_command_duration_seconds_bucket", names)
+        self.assertIn("lio_lu_commands_total", names)
+        self.assertIn("gluster_block_info", names)
+        self.assertEqual(doc["types"]["tcmu_commands_total"], "counter")
+        devices = {s["labels"].get("device") for s in doc["samples"]} - {None}
+        self.assertEqual(devices, {"b1", "b2"})
+        self.assertNotIn("tcmu_only_other", names)
+        self.assertNotIn("tcmu_only_other", doc["types"], "HELP/TYPE of a family without samples")
+        reads = [s for s in doc["samples"] if s["name"] == "tcmu_commands_total" and
+                 s["labels"] == {"device": "b1", "handler": "glfs", "op": "read", "status": "ok"}]
+        self.assertEqual(reads[0]["value"], 1234)
+        # gluster-blockd of that host: only this volume
+        vols = {s["labels"].get("volume") for s in doc["samples"]
+                if s["name"].startswith("gluster_block_")} - {None}
+        self.assertLessEqual(vols, {VOL})
+        # +Inf of a histogram bucket is a label, NaN a null
+        self.assertTrue(any(s["labels"].get("le") == "+Inf" for s in doc["samples"]))
+        nan = [s for s in doc["samples"] if s["name"] == "tcmu_metrics_export_duration_seconds"]
+        self.assertIsNone(nan[0]["value"])
+
+        # the text of all hosts
+        p = subprocess.run(["gluster-block", "hosts", VOL, "metrics"], stdout=subprocess.PIPE,
+                           universal_newlines=True)
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.stdout.count("## SOURCE tcmu-runner ok"), len(HOSTS))
+        self.assertNotIn('device="other"', p.stdout)
 
     # -- operations -----------------------------------------------------------
 

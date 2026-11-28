@@ -66,6 +66,34 @@ body {
     cursor: pointer;
 }
 
+/* the tabs of a volume and the menu of their views */
+.gb-volume-tabs {
+    position: relative;
+}
+
+.gb-tab-caret {
+    margin-inline-start: var(--pf-v5-global--spacer--xs);
+    font-size: 0.75em;
+    vertical-align: middle;
+}
+
+.gb-tab-menu {
+    position: absolute;
+    top: 100%;
+    z-index: var(--pf-v5-global--ZIndex--sm, 200);
+    min-width: 12em;
+}
+
+/* metrics: the host to show, the state of its files */
+.gb-metrics-bar {
+    gap: var(--pf-v5-global--spacer--md);
+}
+
+.gb-metrics-bar .gb-host-select {
+    width: auto;
+    min-width: 14em;
+}
+
 /* a column header that switches the format of its cells */
 .gb-th-toggle,
 .gb-th-toggle.pf-v5-c-button {

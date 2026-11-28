@@ -19,6 +19,9 @@
 #   GB_TEST_SHELL=1   open a shell in the cluster after the tests
 #   GB_TEST_SANITIZE=1  gluster-block-apid with ASan and UBSan (CI does)
 #   GB_FUZZ_SEC=60, GB_FUZZ_SEED=<n>  length and seed of test_fuzz.py
+#   GB_TEST_OLD="v0.5.33 v0.5.27"  a host per tag with that gluster-blockd
+#                     (mixed cluster, test_mixed.py; built once into
+#                     $GB_TEST_OUT/old); GB_TEST_OLD= for none
 
 set -e
 
@@ -38,6 +41,7 @@ TTY=
 exec "$ENGINE" run --rm $TTY --privileged --hostname gbtest \
 	-e GB_TEST_HOSTS="${GB_TEST_HOSTS:-3}" -e GB_TEST_SHELL="${GB_TEST_SHELL:-}" \
 	-e GB_TEST_SANITIZE="${GB_TEST_SANITIZE:-}" -e GB_FUZZ_SEC="${GB_FUZZ_SEC:-60}" \
+	-e GB_TEST_OLD="${GB_TEST_OLD-v0.5.33 v0.5.27}" \
 	${GB_FUZZ_SEED:+-e GB_FUZZ_SEED="$GB_FUZZ_SEED"} \
 	-e GB_TEST_OUT=/out \
 	-v "$TOP":/src:ro -v "$OUT":/out \

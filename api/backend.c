@@ -205,6 +205,22 @@ apiDaemonHosts(const char *volume, const char *host, apiCall *c)
 
 
 int
+apiDaemonHostMetrics(const char *volume, const char *host, apiCall *c)
+{
+  blockHostsCli obj;
+  int daemonDown_ = 0;
+
+
+  memset(&obj, 0, sizeof(obj));
+  apiCopyName(obj.volume, sizeof(obj.volume), volume);
+  apiCopyName(obj.host, sizeof(obj.host), host);
+  obj.json_resp = GB_JSON_PLAIN;
+  API_RPC(c, block_host_metrics_cli_1, &obj, "host metrics");
+  return c->rpc;
+}
+
+
+int
 apiDaemonStatus(const char *volume, const char *opid, apiCall *c)
 {
   blockStatusCli obj;
@@ -401,6 +417,9 @@ apiErrnoStatus(int err, const char **code)
   case EACCES:
     *code = "not_permitted";
     return MHD_HTTP_FORBIDDEN;
+  case ENOTSUP:
+    *code = "not_supported";      /* a host of the block is too old */
+    return MHD_HTTP_CONFLICT;
   case ENOSPC:
     *code = "no_space";
     return MHD_HTTP_INSUFFICIENT_STORAGE;

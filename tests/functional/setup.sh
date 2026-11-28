@@ -18,10 +18,14 @@
 # - targetcli is tests/functional/targetcli-stub.py, tcmu-runner a sleep,
 # - gluster-block-apid on its unix socket when it was built.
 #
-# Sourced by the tests, exports HOSTS (comma separated), HOST1..HOSTN.
+# Sourced by the tests, exports HOSTS (comma separated), HOST1..HOSTN and,
+# with GB_TEST_OLD, OLD_HOSTS ("<tag>=<addr> ...").
 #
 #   GB_TEST_HOSTS   number of hosts (default 3)
 #   GB_TEST_SRC     source tree (default /src)
+#   GB_TEST_OLD     tags of older releases, one more host each with that
+#                   gluster-blockd (mixed cluster, test_mixed.py), e.g.
+#                   "v0.5.33 v0.5.27"; built once into $GB_TEST_OUT/old
 
 set -u
 
@@ -76,6 +80,10 @@ stubs() {
 	mkdir -p /opt/gbtest/bin
 	cp /usr/bin/sleep /opt/gbtest/bin/tcmu-runner
 	pgrep -x tcmu-runner >/dev/null || /opt/gbtest/bin/tcmu-runner infinity &
+	# where tcmu-runner would write its metrics; test_api.py writes the file
+	# (and lio.prom next to it), all hosts share /etc and $OUT
+	mkdir -p /etc/tcmu "$OUT/metrics"
+	printf 'metrics_file = "%s/metrics/tcmu_runner.prom"\n' "$OUT" > /etc/tcmu/tcmu.conf
 }
 
 gluster_up() {
@@ -168,8 +176,8 @@ hostn() {
 	echo $net.2
 }
 
-hostn_start() {
-	local n=$1 ns=gbh$1
+hostn_start() { # n [gluster-blockd binary]
+	local n=$1 ns=gbh$1 bin=${2:-gluster-blockd}
 	# 'ip netns exec' mounts a new /sys, mount the configfs of the host on it;
 	# started from a subshell, it is not a job of the test shell
 	(ip netns exec $ns unshare -m sh -c "
@@ -181,8 +189,41 @@ hostn_start() {
 		rpcbind -w 2>/dev/null || rpcbind
 		echo \$\$ > /tmp/run$n/pid
 		export GB_METRICS_FILE=$OUT/metrics/host$n.prom GB_METRICS_INTERVAL=2 GB_METRICS_META_INTERVAL=5
-		exec gluster-blockd --log-level DEBUG" > "$OUT/blockd-$n.out" 2>&1 &)
+		exec $bin --log-level DEBUG" > "$OUT/blockd-$n.out" 2>&1 &)
 	wait_port $ns 24010 || die "gluster-blockd of host $n"
+}
+
+# gluster-blockd of an older release, built once from its tag into
+# $OUT/old/<tag> (CI caches it): the daemon and its capabilities, no install
+# (that would write /etc of the cluster)
+build_old() { # tag
+	local tag=$1 dir=$OUT/old/$1 src=/tmp/old-$1
+	[ -x "$dir/sbin/gluster-blockd" ] && return 0
+	log "gluster-block $tag for the mixed cluster"
+	rm -rf "$src" && mkdir -p "$src"
+	git -c safe.directory='*' -C "$GB_TEST_SRC" archive "$tag" | tar -x -C "$src" ||
+		die "no tag $tag (fetch the tags: git fetch --tags)"
+	(cd "$src" && ./autogen.sh && ./configure --prefix="$dir" --localstatedir="$dir/var" &&
+		make -j"$(nproc)") > "$OUT/old-$tag.log" 2>&1 || die "build of $tag, see $OUT/old-$tag.log"
+	install -D -m 0755 "$src/daemon/gluster-blockd" "$dir/sbin/gluster-blockd"
+	install -D -m 0644 "$src/utils/gluster-block-caps.info" \
+		"$dir/var/lib/gluster-block/gluster-block-caps.info"
+	mkdir -p "$dir/var/run" "$dir/var/log/gluster-block"
+}
+
+# hosts with older gluster-blockd, not in HOSTS: OLD_HOSTS="tag=addr ..."
+old_hosts() {
+	local n=$GB_TEST_HOSTS tag h
+	OLD_HOSTS=
+	for tag in $GB_TEST_OLD; do
+		build_old "$tag"
+		n=$((n + 1))
+		h=$(hostn "$n")
+		hostn_start "$n" "$OUT/old/$tag/sbin/gluster-blockd"
+		OLD_HOSTS="$OLD_HOSTS $tag=$h"
+	done
+	export OLD_HOSTS
+	log "older hosts:$OLD_HOSTS"
 }
 
 # stop or start gluster-blockd of host N (N > 1), for down host tests
@@ -222,6 +263,7 @@ setup_all() {
 		hostn_start "$n"
 	done
 	export HOSTS IP
+	[ -n "${GB_TEST_OLD:-}" ] && old_hosts
 	apid_up
 	log "hosts: $HOSTS"
 }

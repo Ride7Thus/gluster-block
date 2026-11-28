@@ -96,6 +96,8 @@ apiLog(apiLogLevel level, const char *fmt, ...)
   struct tm tm;
   va_list ap;
   FILE *f;
+  char *msg = NULL;
+  unsigned char *p;
 
 
   if (level > apiConf.logLevel || level == API_LOG_NONE) {
@@ -105,22 +107,32 @@ apiLog(apiLogLevel level, const char *fmt, ...)
   gmtime_r(&tv.tv_sec, &tm);
   strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tm);
 
+  va_start(ap, fmt);
+  if (vasprintf(&msg, fmt, ap) < 0) {
+    msg = NULL;
+  }
+  va_end(ap);
+  /*
+   * Lines quote what clients sent (method, URL, body): one line per entry,
+   * printable ASCII only, so no client can add lines (AUDIT) or put bytes
+   * into the log that are no text.
+   */
+  for (p = (unsigned char *)msg; p && *p; p++) {
+    if (*p < 0x20 || *p >= 0x7f) {
+      *p = '?';
+    }
+  }
+
   pthread_mutex_lock(&apiLogLock);
   f = apiLogFile ? apiLogFile : stderr;
-  fprintf(f, "[%s.%06ld] %s: ", ts, (long)tv.tv_usec, apiLogNames[level]);
-  va_start(ap, fmt);
-  vfprintf(f, fmt, ap);
-  va_end(ap);
-  fputc('\n', f);
+  fprintf(f, "[%s.%06ld] %s: %s\n", ts, (long)tv.tv_usec, apiLogNames[level],
+          msg ? msg : "(out of memory)");
   fflush(f);
   if (apiConf.logStderr && f != stderr) {
-    fprintf(stderr, "%s: ", apiLogNames[level]);
-    va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
-    va_end(ap);
-    fputc('\n', stderr);
+    fprintf(stderr, "%s: %s\n", apiLogNames[level], msg ? msg : "(out of memory)");
   }
   pthread_mutex_unlock(&apiLogLock);
+  free(msg);
 }
 
 

@@ -175,3 +175,15 @@ create_io_timeout: true
 modify_prio: true
 
 host_maintenance: true
+
+##
+# Nature: remote procedure
+#
+# Label: 'hosts <volume> [<host>] metrics'
+#
+# Description: the host returns its metrics files (tcmu-runner,
+#              gluster-blockd, LIO) for the blocks of a volume
+#
+# Since: 0.5.34
+##
+host_metrics: true

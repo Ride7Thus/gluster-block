@@ -4,12 +4,12 @@
 // the checks of the input and the confirmation of a thin block on a
 // dispersed volume), resize (grow, the warning of a shrink), delete; each
 // with its progress until the operation ends. Screenshots go to
-// test-results/screenshots/<scenario>-<lang>-<theme>-<step>.png. Every run
+// test-results/screenshots/<lang>/<theme>/<scenario>/<step>.png. Every run
 // has its own session of changes in the mock.
 
 import { expect, test } from "@playwright/test";
 
-const SHOTS = "test-results/screenshots";
+import { shotPath, shot as takeShot } from "./shots.mjs";
 const RUNS = [
     { scenario: "wide", lang: "en", theme: "light" },
     { scenario: "wide", lang: "ru", theme: "dark" },
@@ -33,6 +33,8 @@ const modal = page => page.locator(".pf-v5-c-modal-box");
 const go = page => modal(page).locator(".pf-v5-c-modal-box__footer button").first();
 const rowMenu = async (page, block, item) => {
     await page.locator("tbody tr", { hasText: block }).first().locator("td.pf-v5-c-table__action button").click();
+    /* the menu of a tab closes once the pointer left the tab: not its items */
+    await expect(page.locator(".gb-tab-menu")).toHaveCount(0);
     await page.locator(".pf-v5-c-menu__item").nth(item).click();
     await expect(modal(page)).toBeVisible();
 };
@@ -44,10 +46,7 @@ for (const run of RUNS) {
         test.setTimeout(180000);
         const errors = [];
         await setup(page, context, run, errors);
-        const shot = async what => {
-            await page.waitForTimeout(300);
-            await page.screenshot({ path: `${SHOTS}/${name}-${what}.png`, fullPage: true });
-        };
+        const shot = form => takeShot(page, run, form);
         const session = `dialogs-${name}-${Date.now()}`;
         await page.goto(`/gluster-block/index.html?scenario=${run.scenario}&session=${session}#/vmstore`);
         await expect(page.locator("#gb-create-block")).toBeVisible({ timeout: 10000 });
@@ -130,6 +129,6 @@ test("dialogs busy volume", async ({ page, context }) => {
     await expect(page.locator("#gb-create-block")).toHaveAttribute("aria-disabled", "true", { timeout: 10000 });
     await page.locator("#gb-create-block").hover();
     await expect(page.locator(".pf-v5-c-tooltip")).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/wide-en-light-busy.png`, fullPage: true });
+    await page.screenshot({ path: shotPath(run, "busy"), fullPage: true });
     expect(errors).toEqual([]);
 });

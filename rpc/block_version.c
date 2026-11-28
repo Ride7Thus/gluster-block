@@ -135,6 +135,7 @@ glusterBlockBuildMinCaps(void *data, operations opt)
   case HOST_TPG_SRV:
   case VERSION_CLI_SRV:
   case VOLUMES_SRV:
+  case HOST_METRICS_SRV:
     break;
   }
 
@@ -262,6 +263,8 @@ blockRemoteCapabilitiesRespParse(size_t count, blockRemoteObj *args,
           resultCaps[i] = true;
           break;
         } else {
+          /* refused before anything changed: the host is too old */
+          ret = ENOTSUP;
           goto out;
         }
       }

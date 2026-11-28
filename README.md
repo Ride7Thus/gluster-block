@@ -149,6 +149,10 @@ commands:
         gluster-blockd, tcmu-runner, loaded blocks, enabled TPGs and
         prio paths; with <host> the state of each block on that host.
 
+  hosts   <volname> [<host>] metrics
+        the metrics files of the hosts (tcmu-runner, gluster-blockd, LIO)
+        for the blocks of the volume; --json parses the samples.
+
   hosts   <volname> rebalance [dry-run]
         spread the prio paths of the volume evenly over the hosts that
         answer, moving them off hosts that do not first. Runs in
@@ -356,6 +360,28 @@ MOVES: 2 (dry run)
   block-1: 192.168.1.11 -> 192.168.1.12
   block-4: 192.168.1.11 -> 192.168.1.13
 PRIO PATHS: 192.168.1.11=2 192.168.1.12=2 192.168.1.13=2
+RESULT: SUCCESS
+</pre>
+
+The metrics of the hosts of a volume, read through gluster-blockd of each
+host (port 24010, no node_exporter needed): the files of tcmu-runner
+(`metrics_file` of `/etc/tcmu/tcmu.conf`), of gluster-blockd
+(`GB_METRICS_FILE`) and `lio.prom` of `lio-stats.sh` next to the tcmu-runner
+file, only the lines of the blocks of the volume and of the host. A source
+is `off` when it is not configured, `absent` when its file is missing; a
+host with an older gluster-blockd shows `old-version`.
+<pre>
+<b># gluster-block hosts hosting-volume 192.168.1.12 metrics</b>
+HOST: 192.168.1.12
+DAEMON: up
+## SOURCE tcmu-runner ok 4 /var/lib/node_exporter/textfile_collector/tcmu_runner.prom
+# HELP tcmu_commands_total Completed SCSI commands
+# TYPE tcmu_commands_total counter
+tcmu_commands_total{device="block-1",handler="glfs",op="read",status="ok"} 182734
+...
+## SOURCE gluster-blockd ok 9 /var/lib/node_exporter/textfile_collector/gluster_block.prom
+...
+## SOURCE lio absent - /var/lib/node_exporter/textfile_collector/lio.prom
 RESULT: SUCCESS
 </pre>
 
@@ -598,6 +624,7 @@ Endpoints, all under `/api/v1`:
 | `POST /volumes/<vol>/rebalance` | spread the prio paths (`dry_run` for the plan) |
 | `POST /volumes/<vol>/hosts/<host>/maintenance` | `action` start or stop, `force`, `rebalance` |
 | `GET /volumes/<vol>/hosts`, `/hosts/<host>` | state of the hosts, of each block on a host |
+| `GET /volumes/<vol>/hosts/<host>/metrics` | the metrics of a host (tcmu-runner, gluster-blockd, LIO) for the blocks of the volume, parsed |
 | `GET /volumes/<vol>/operations`, `/operations/<id>` | long operations, poll one until it is no longer `running` |
 | `GET /healthz` | 200 when gluster-blockd answers and is compatible |
 
@@ -610,8 +637,10 @@ what it would do: send the request again with `"confirm": true`. While a
 long operation runs on the volume the others get 423 `volume_busy` (wait for
 it); what gluster-blockd refuses on purpose (a host in maintenance, a block
 that would lose its last working path, tcmu-runner stopped) gets 409
-`refused` with the reason, `force` may skip it. A volume without enough
-space answers 507 `no_space`.
+`refused` with the reason, `force` may skip it. A change a host of the block
+can not do because its gluster-blockd is too old gets 409 `not_supported`
+before anything changed. A volume without enough space answers 507
+`no_space`.
 <pre>
 <b># curl -s -X POST --unix-socket /run/gluster-block/api.sock -H 'Content-Type: application/json' \
     -d '{"name": "block-2", "size_bytes": 10737418240, "hosts": ["192.168.1.11", "192.168.1.12", "192.168.1.13"]}' \
@@ -680,7 +709,10 @@ prio path the metadata disagrees on is marked) and the prio paths per host:
 a click on a path makes it the prio path, rebalance shows its plan before it
 moves anything. A host goes into maintenance and back from the hosts tab;
 what gluster-blockd refuses is shown with its reason, force asks first.
-Actions that a host of the volume does not support are not offered. It
+The metrics tab shows, per host, what tcmu-runner reports about each block
+(IOPS, throughput, p99 latency, commands in flight, I/O errors, lock,
+recovery) with charts since the page was opened, and the state of
+gluster-blockd. Actions that a host of the volume does not support are not offered. It
 talks to gluster-block-apid on the node through the Cockpit bridge as
 superuser (administrative access).
 <pre>
@@ -699,7 +731,7 @@ Development, in [cockpit/](cockpit/); node runs in containers only
 | `make -C cockpit devel-container` | real Cockpit (systemd, privileged container) with the mock apid, http://localhost:9090/gluster-block, admin / admin, administrative access through sudo; `GB_SCENARIO=host-down` and so on |
 | `make -C cockpit devel-install` | on a node: use `cockpit/dist` instead of the package (`devel-uninstall` undoes it) |
 | `make -C cockpit watch RSYNC=node1` | rebuild on changes and copy to node1 |
-| `make -C cockpit screenshots` | every page in every scenario and the dialogs into `cockpit/test-results/screenshots/` (CI keeps them per pull request) |
+| `make -C cockpit screenshots` | every page in every scenario and the dialogs into `cockpit/test-results/screenshots/<lang>/<theme>/<scenario>/<form>.png` (CI keeps them per pull request) |
 | `make -C cockpit rpm` | `build/cockpit/rpms/cockpit-gluster-block-*.noarch.rpm` |
 
 Scenarios of the mock: healthy, big (500 blocks, 8 hosts), wide (5 hosts,

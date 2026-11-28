@@ -100,6 +100,8 @@ export function schemaOf(segs, status) {
     const kind = s[2], one = s.length === 4;
     if (kind === "blocks")
         return one ? "Block" : "BlockList";
+    if (kind === "hosts" && s[4] === "metrics")
+        return "HostMetrics";
     if (kind === "hosts")
         return one ? "HostDetail" : "HostList";
     if (kind === "operations")

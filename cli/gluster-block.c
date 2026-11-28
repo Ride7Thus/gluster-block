@@ -40,6 +40,7 @@
 # define  GB_LIST_HELP_STR    "gluster-block list <volname> [--json*]"
 # define  GB_STATUS_HELP_STR  "gluster-block status <volname> [<operation-id>] [--json*]"
 # define  GB_HOSTS_HELP_STR   "gluster-block hosts <volname> [<host>] [--json*]\n" \
+                              "gluster-block hosts <volname> [<host>] metrics [--json*]\n" \
                               "gluster-block hosts <volname> rebalance [dry-run] [--json*]\n" \
                               "gluster-block hosts <volname> <host> maintenance start [force] [--json*]\n" \
                               "gluster-block hosts <volname> <host> maintenance stop [force] [rebalance] [--json*]"
@@ -83,7 +84,8 @@ typedef enum clioperations {
   HOST_MAINT_CLI = 14,
   VERSION_CLI = 15,
   VOLUMES_CLI = 16,
-  DELETE_ASYNC_CLI = 17
+  DELETE_ASYNC_CLI = 17,
+  HOST_METRICS_CLI = 18
 } clioperations;
 
 
@@ -389,6 +391,17 @@ glusterBlockCliRPC_1(void *cobj, clioperations opt)
       goto out;
     }
     break;
+  case HOST_METRICS_CLI:
+    hosts_obj = cobj;
+    if (block_host_metrics_cli_1(hosts_obj, &reply, clnt) != RPC_SUCCESS) {
+      LOG("cli", GB_LOG_ERROR, "%s host metrics on volume %s failed",
+          clnt_sperror(clnt, "block_host_metrics_cli_1"), hosts_obj->volume);
+      snprintf(errMsg, sizeof(errMsg), "%s",
+               clnt_sperror(clnt, "gluster-blockd does not answer the "
+                            "metrics request (older than this cli?)"));
+      goto out;
+    }
+    break;
   case VERSION_CLI:
     version_obj = cobj;
     if (block_version_cli_1(version_obj, &reply, clnt) != RPC_SUCCESS) {
@@ -537,6 +550,12 @@ glusterBlockHelp(void)
       "        state of the hosts that export the block devices of the volume:\n"
       "        gluster-blockd, tcmu-runner, loaded blocks, enabled TPGs and\n"
       "        prio paths; with <host> the state of each block on that host.\n"
+      "\n"
+      "  hosts   <volname> [<host>] metrics\n"
+      "        the metrics files of the hosts (tcmu-runner, gluster-blockd,\n"
+      "        LIO) for the blocks of the volume, as Prometheus would read\n"
+      "        them; with --json* the samples parsed. A host with an older\n"
+      "        gluster-blockd is reported as old-version.\n"
       "\n"
       "  hosts   <volname> rebalance [dry-run]\n"
       "        spread the prio paths of the volume evenly over the hosts that\n"
@@ -1275,6 +1294,23 @@ glusterBlockHosts(int argcount, char **options, int json)
   }
   if (argcount >= 4 && !strcmp(options[3], "maintenance")) {
     return glusterBlockHostsMaintenance(argcount, options, json);
+  }
+  /* hosts <volname> [<host>] metrics */
+  if ((argcount == 3 && !strcmp(options[2], "metrics")) ||
+      (argcount == 4 && !strcmp(options[3], "metrics"))) {
+    if (argcount == 4) {
+      if (strlen(options[2]) >= sizeof(cobj.host)) {
+        MSG(stderr, "invalid host '%s'", options[2]);
+        return -1;
+      }
+      GB_STRCPYSTATIC(cobj.host, options[2]);
+    }
+    ret = glusterBlockCliRPC_1(&cobj, HOST_METRICS_CLI);
+    if (ret) {
+      LOG("cli", GB_LOG_ERROR, "failed getting the metrics of the hosts of "
+          "volume %s", cobj.volume);
+    }
+    return ret;
   }
   if (argcount >= 4) {
     MSG(stderr, "unknown option '%s' for hosts:\n%s", options[3],

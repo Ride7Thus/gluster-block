@@ -26,7 +26,7 @@
 # include  <json-c/json.h>
 
 
-# define  API_VERSION          "1.2"
+# define  API_VERSION          "1.3"
 # define  API_PREFIX           "/api/v1"
 
 # define  API_SOCKET_DEF       "/run/gluster-block/api.sock"
@@ -161,6 +161,7 @@ int apiDaemonVolumes(apiCall *c);
 int apiDaemonList(const char *volume, apiCall *c);
 int apiDaemonInfo(const char *volume, const char *block, apiCall *c);
 int apiDaemonHosts(const char *volume, const char *host, apiCall *c);
+int apiDaemonHostMetrics(const char *volume, const char *host, apiCall *c);
 int apiDaemonStatus(const char *volume, const char *opid, apiCall *c);
 
 typedef struct apiCreateArgs {

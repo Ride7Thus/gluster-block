@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: gluster-block API
-  version: "1.2"
+  version: "1.3"
   description: |
     HTTP API of gluster-block, served by gluster-block-apid on every gluster
     node. It is a bridge to the local gluster-blockd, which coordinates the
@@ -358,6 +358,33 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
+  /api/v1/volumes/{volume}/hosts/{host}/metrics:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+      - $ref: "#/components/parameters/Host"
+    get:
+      summary: the metrics of a host for the blocks of the volume (since 1.3)
+      description: |
+        The metrics files of the host as node_exporter would publish them:
+        tcmu-runner ('metrics_file' of /etc/tcmu/tcmu.conf), gluster-blockd
+        (GB_METRICS_FILE) and LIO (lio.prom of lio-stats.sh next to the
+        tcmu-runner file), parsed. Only the samples of the blocks of the
+        volume (labels device, block, target) and of the host itself. A
+        host with an older gluster-blockd answers daemon old-version and no
+        samples; one that does not answer, unreachable. Feature
+        host_metrics.
+      operationId: getHostMetrics
+      responses:
+        "200":
+          description: the metrics
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostMetrics"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
   /api/v1/volumes/{volume}/operations:
     parameters:
       - $ref: "#/components/parameters/Volume"
@@ -453,7 +480,9 @@ components:
         already_exists, confirm_required (send again with "confirm": true),
         force_required (shrinking a block), refused (the daemon refuses, the
         message says why: a host in maintenance, a block would lose its last
-        working path, tcmu-runner stopped; force may skip it)
+        working path, tcmu-runner stopped; force may skip it), not_supported
+        (a host of the block runs a gluster-blockd without the capability,
+        nothing was changed; since 1.3, 500 operation_failed before)
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -520,7 +549,8 @@ components:
                 not_found, method_not_allowed, invalid_request,
                 volume_not_found, not_block_hosting, volume_not_ready,
                 block_not_found, host_not_found, operation_not_found,
-                already_exists, confirm_required, force_required, refused, volume_busy,
+                already_exists, confirm_required, force_required, refused,
+                not_supported, volume_busy,
                 not_permitted, no_space, host_unreachable, operation_failed,
                 daemon_unavailable, daemon_incompatible, daemon_timeout,
                 daemon_error
@@ -789,6 +819,58 @@ components:
           type: array
           items: {type: string}
         problem: {type: string, nullable: true}
+
+    HostMetrics:
+      type: object
+      required: [volume, host, daemon, error, sources, types, samples]
+      properties:
+        volume: {type: string}
+        host: {type: string, nullable: true}
+        daemon:
+          type: string
+          nullable: true
+          description: up, unreachable, old-version (no metrics yet), error
+        error: {type: string, nullable: true}
+        sources:
+          type: array
+          items:
+            type: object
+            required: [name, state, age_sec, path]
+            properties:
+              name:
+                type: string
+                nullable: true
+                description: tcmu-runner, gluster-blockd, lio
+              state:
+                type: string
+                nullable: true
+                description: |
+                  ok, off (not configured), absent (configured, no file yet),
+                  unreadable
+              age_sec:
+                type: integer
+                format: int64
+                nullable: true
+                description: seconds since the file was written
+              path: {type: string, nullable: true}
+        types:
+          type: object
+          description: family -> counter, gauge, histogram (from the TYPE lines)
+          additionalProperties: {type: string}
+        samples:
+          type: array
+          items:
+            type: object
+            required: [name, labels, value]
+            properties:
+              name: {type: string, nullable: true}
+              labels:
+                type: object
+                additionalProperties: {type: string}
+              value:
+                type: number
+                nullable: true
+                description: null for NaN and infinities
 
     HostDetail:
       allOf:

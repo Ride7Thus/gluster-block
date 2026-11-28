@@ -2,12 +2,12 @@
  * Copyright (c) 2026 gluster-block contributors
  * This file is part of gluster-block, licensed GPL-2.0-only OR LGPL-3.0-or-later.
  *
- * The paths of a volume: each block with a row per host of it, the ALUA
- * state of the block on that host as configfs of the host has it (prio =
- * active/optimized, ano = active/non-optimized). A prio path that configfs
- * and the metadata (PRIOPATH) disagree on is marked. Above it the prio
- * paths of each host; rebalance levels them, a click on an ano path makes
- * it the prio path of its block.
+ * The paths of a volume (a view of the Hosts tab): each host with a row per
+ * block it exports, the ALUA state of the block on that host as configfs
+ * of the host has it (prio = active/optimized, ano = active/non-optimized).
+ * A prio path that configfs and the metadata (PRIOPATH) disagree on is
+ * marked. Above it the prio paths of each host; rebalance levels them, a
+ * click on an ano path makes it the prio path of its block.
  */
 
 import React, { useState } from "react";
@@ -118,28 +118,36 @@ export function PathsTab({ volume, version }) {
             <Table aria-label={_("Paths")} variant="compact" isStickyHeader className="gb-matrix">
                 <Thead>
                     <Tr>
-                        <Th width={30}>{_("Block devices")}</Th>
                         <Th width={30}>{_("Hosts")}</Th>
+                        <Th width={30}>{_("Block devices")}</Th>
                         <Th>{_("Priority")}</Th>
                         <Th screenReaderText={_("Actions")} />
                     </Tr>
                 </Thead>
-                {blocks.map(b => {
-                    const hs = b.hosts.map(x => x.host);
+                {hosts.map(h => {
+                    /* the blocks this host exports, with the state of their path on it */
+                    const mine = blocks.filter(b => b.hosts.some(x => x.host === h));
+                    if (!mine.length)
+                        return null;
                     return (
-                        <Tbody key={b.name} className="gb-block-group">
-                            {hs.map((h, i) => {
+                        <Tbody key={h} className="gb-block-group">
+                            {mine.map((b, i) => {
                                 const s = cellState(b, h, paths[b.name]?.[h], states);
                                 /* configfs and the metadata disagree about the prio path */
                                 const odd = (s.kind === "ao") !== (b.prio_path === h) && ["ao", "ano"].includes(s.kind);
                                 const clickable = s.kind === "ano" && can.prio && takers.includes(h) && !busy;
+                                const out = (states[h]?.maintenance || "active") !== "active";
                                 return (
-                                    <Tr key={h}>
+                                    <Tr key={b.name}>
                                         {i === 0 &&
-                                            <Td dataLabel={_("Block devices")} rowSpan={hs.length} className="gb-block-name">
-                                                {b.name}
+                                            <Td dataLabel={_("Hosts")} rowSpan={mine.length} className="gb-block-name">
+                                                <div>{h}</div>
+                                                {out &&
+                                                    <div className="pf-v5-u-font-size-sm pf-v5-u-font-weight-normal pf-v5-u-color-200">
+                                                        {_("maintenance")}
+                                                    </div>}
                                             </Td>}
-                                        <Td dataLabel={_("Hosts")} className="gb-host-cell">{h}</Td>
+                                        <Td dataLabel={_("Block devices")} className="gb-host-cell">{b.name}</Td>
                                         <Td dataLabel={_("Priority")}>
                                             {clickable
                                                 ? <Tooltip content={format(_("Make $0 the prio path of $1"), h, b.name)}>
@@ -155,15 +163,14 @@ export function PathsTab({ volume, version }) {
                                                                              aria-label={_("metadata differs")} />
                                                 </Tooltip>}
                                         </Td>
-                                        {i === 0 &&
-                                            <Td isActionCell rowSpan={hs.length} className="gb-block-actions">
-                                                {can.prio && hs.length > 1 &&
-                                                    <ActionsColumn items={[{
-                                                        title: _("Move prio path"),
-                                                        onClick: () => setDialog({ kind: "prio", block: b }),
-                                                        ...(busy ? { tooltipProps: { content: busyText }, isAriaDisabled: true } : {}),
-                                                    }]} />}
-                                            </Td>}
+                                        <Td isActionCell>
+                                            {can.prio && b.hosts.length > 1 &&
+                                                <ActionsColumn items={[{
+                                                    title: _("Move prio path"),
+                                                    onClick: () => setDialog({ kind: "prio", block: b }),
+                                                    ...(busy ? { tooltipProps: { content: busyText }, isAriaDisabled: true } : {}),
+                                                }]} />}
+                                        </Td>
                                     </Tr>
                                 );
                             })}
