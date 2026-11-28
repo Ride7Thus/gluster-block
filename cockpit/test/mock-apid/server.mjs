@@ -10,13 +10,16 @@
 //   server.mjs --unix <socket>       level 2: the API on a unix socket, for cockpit-ws
 //
 // Scenario: header X-GB-Scenario (the dev shim sends it), else GB_SCENARIO, else healthy.
+// Creates, resizes and deletes of the plugin run as operations and stay
+// until the server stops, per scenario and session (header X-GB-Session,
+// ?session= of the dev page); GET /mock/reset forgets them.
 
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SCENARIOS, answer, cluster, parse } from "./scenarios.mjs";
+import { SCENARIOS, answer, cluster, newChanges, parse, write } from "./scenarios.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOP = path.join(HERE, "..", "..");
@@ -67,11 +70,38 @@ async function api(req, res, url) {
     }
     if (scenario === "slow")
         await new Promise(r => setTimeout(r, 2000 + Math.random() * 3000));
-    if (req.method !== "GET")
-        return send(res, 405, { error: { code: "method_not_allowed", message: "the mock serves GET only (stage 3)" } });
+    const key = `${scenario}/${req.headers["x-gb-session"] || ""}`;
+    const changes = CHANGES[key] = CHANGES[key] || newChanges();
+    const c = cluster(scenario, Math.floor(Date.now() / 1000), started, changes);
     const { segs, query } = parse(url);
-    const a = answer(cluster(scenario, Math.floor(Date.now() / 1000), started), segs, query);
+    if (req.method === "GET" || req.method === "HEAD") {
+        const a = answer(c, segs, query);
+        return send(res, a.status, a.body);
+    }
+    const text = await readBody(req);
+    let body = null;
+    if (text) {
+        try {
+            body = JSON.parse(text);
+        } catch {
+            return send(res, 400, { error: { code: "invalid_request", message: "the body is no JSON" } });
+        }
+    }
+    const a = write(c, changes, req.method, segs, query, body);
     send(res, a.status, a.body);
+}
+
+/* what the plugin changed, per scenario/session, until the server stops or /mock/reset */
+const CHANGES = {};
+
+function readBody(req) {
+    return new Promise((resolve, reject) => {
+        let data = "";
+        req.setEncoding("utf8");
+        req.on("data", d => { data += d });
+        req.on("end", () => resolve(data));
+        req.on("error", reject);
+    });
 }
 
 const server = http.createServer((req, res) => {
@@ -79,6 +109,11 @@ const server = http.createServer((req, res) => {
     console.log(`${new Date().toISOString()} ${req.method} ${url}`);
     if (url.startsWith("/api/") || url === "/healthz")
         return api(req, res, url).catch(e => send(res, 500, String(e), "text/plain"));
+    if (url === "/mock/reset") {
+        for (const k of Object.keys(CHANGES))
+            delete CHANGES[k];
+        return send(res, 204, null);
+    }
     if (!dev)
         return send(res, 404, { error: { code: "not_found", message: "no such resource" } });
 

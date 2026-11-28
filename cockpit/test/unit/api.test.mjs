@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { ApiError, api, request, setHttp, toApiError } from "../../src/api.js";
+import { ApiError, api, isOperation, request, setHttp, toApiError } from "../../src/api.js";
 import { apiCompatible, formatBytes, formatDuration, hasFeature } from "../../src/util.js";
 import { validate } from "./openapi.mjs";
 
@@ -52,6 +52,25 @@ test("request: paths, query, bodies, 204", async () => {
     await assert.rejects(api.block("v", "b"), e => e.code === "block_not_found" && e.status === 404);
     setHttp({ request: () => Promise.resolve("not json") });
     await assert.rejects(api.volumes(), e => e.code === "bad_answer");
+});
+
+test("changes: methods, bodies, query of delete, operation or block", async () => {
+    const seen = [];
+    setHttp({ request(o) { seen.push(o); return Promise.resolve('{"id":"1","state":"running","volume":"v"}') } });
+    const op = await api.createBlock("v", { name: "b", size_bytes: 1, hosts: ["10.0.0.1"] });
+    assert.ok(isOperation(op));
+    assert.equal(seen[0].method, "POST");
+    assert.equal(seen[0].path, "/api/v1/volumes/v/blocks");
+    await api.changeBlock("v", "b", { size_bytes: 2, force: true });
+    assert.equal(seen[1].method, "PATCH");
+    assert.deepEqual(JSON.parse(seen[1].body), { size_bytes: 2, force: true });
+    await api.deleteBlock("v", "b");
+    assert.deepEqual(seen[2].params, { unlink_storage: "1" });
+    assert.equal(seen[2].body, "");
+    await api.deleteBlock("v", "b", { unlinkStorage: false, force: true });
+    assert.deepEqual(seen[3].params, { unlink_storage: "0", force: "1" });
+    assert.ok(!isOperation({ name: "b", iqn: "iqn.x", state: "running" }), "a block is no operation");
+    assert.ok(!isOperation(null));
 });
 
 test("compatibility and features", () => {

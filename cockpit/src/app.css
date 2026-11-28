@@ -18,6 +18,27 @@ body {
     padding-inline-start: 1.2em;
 }
 
+/* texts of the daemon keep their lines */
+.gb-pre {
+    white-space: pre-wrap;
+}
+
+/* a size: number and unit side by side */
+.gb-size-input {
+    display: flex;
+    gap: var(--pf-v5-global--spacer--sm);
+}
+
+.gb-size-input .gb-size-unit {
+    flex: 0 0 7em;
+}
+
+/* the fields of "More options" keep the spacing of the form */
+.gb-more .pf-v5-c-expandable-section__content {
+    display: grid;
+    gap: var(--pf-v5-c-form--GridGap);
+}
+
 /* a column header that switches the format of its cells */
 .gb-th-toggle,
 .gb-th-toggle.pf-v5-c-button {

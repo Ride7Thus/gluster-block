@@ -102,4 +102,20 @@ export const api = {
     host: (volume, host) => request("GET", `/volumes/${enc(volume)}/hosts/${enc(host)}`),
     operations: volume => request("GET", `/volumes/${enc(volume)}/operations`),
     operation: (volume, id) => request("GET", `/volumes/${enc(volume)}/operations/${enc(id)}`),
+
+    /*
+     * Changes. The long ones answer the operation that runs (202, poll it
+     * with operation()); a create of a block that exists as asked answers the
+     * block (200), a delete of a missing block null (204).
+     */
+    createBlock: (volume, spec) => request("POST", `/volumes/${enc(volume)}/blocks`, spec),
+    changeBlock: (volume, block, change) => request("PATCH", `/volumes/${enc(volume)}/blocks/${enc(block)}`, change),
+    deleteBlock: (volume, block, { unlinkStorage = true, force = false } = {}) =>
+        request("DELETE", `/volumes/${enc(volume)}/blocks/${enc(block)}`, undefined,
+                { unlink_storage: unlinkStorage ? "1" : "0", ...(force ? { force: "1" } : {}) }),
 };
+
+/* the answer of a change is an operation that runs, not the block */
+export function isOperation(answer) {
+    return Boolean(answer && answer.state === "running" && "id" in answer && !("iqn" in answer));
+}

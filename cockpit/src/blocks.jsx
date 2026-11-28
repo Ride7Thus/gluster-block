@@ -8,19 +8,23 @@
  * was opened (iohistory.js).
  */
 
+/* global cockpit */
+
 import React, { useState } from "react";
 import {
-    Alert, DescriptionList, DescriptionListDescription, DescriptionListGroup, DescriptionListTerm,
-    EmptyState, EmptyStateHeader, Label, Tooltip,
+    Alert, Button, DescriptionList, DescriptionListDescription, DescriptionListGroup, DescriptionListTerm,
+    EmptyState, EmptyStateFooter, EmptyStateHeader, Label, Tooltip,
 } from "@patternfly/react-core";
-import { ExpandableRowContent, Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
+import { ActionsColumn, ExpandableRowContent, Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 
 import { api } from "./api.js";
 import { IoLegend, PathIoChart, Sparkline, ThroughputChart } from "./charts.jsx";
 import { ErrorState, Loading, StaleAlert, StateLabel } from "./common.jsx";
+import { CreateDialog, DeleteDialog, ResizeDialog } from "./dialogs.jsx";
 import { usePoll } from "./hooks.js";
 import { totals, useIoHistory } from "./iohistory.js";
-import { _, format, formatBytes } from "./util.js";
+import { operationText } from "./operations.jsx";
+import { _, format, formatBytes, hasFeature } from "./util.js";
 
 const CREATE_STATES = {
     in_progress: _("creating"),
@@ -126,23 +130,121 @@ function BlockDetails({ b, paths, samples }) {
     );
 }
 
-export function BlocksTab({ volume }) {
-    const { data, error, loading } = usePoll(() => api.blocks(volume, true), [volume]);
+/* the long operation that runs on a block, as its state */
+const RUNNING = {
+    create: _("creating"),
+    delete: _("deleting"),
+    "modify-size": _("resizing"),
+};
+
+function RunningLabel({ op, fallback }) {
+    const text = RUNNING[op.operation] || op.operation || fallback;
+    const pct = op.step?.percent;
+    return <StateLabel state="running" text={pct !== null && pct !== undefined ? `${text} ${pct}%` : text} />;
+}
+
+/* the hosts that may export a new block: the hosts of the volume and of its bricks */
+function candidateHosts(version, volumeInfo) {
+    const known = version?.volume?.hosts || [];
+    const hosts = known.map(h => ({ host: h.host, up: h.daemon === "up" || h.daemon === "old-version" }));
+    for (const b of volumeInfo?.bricks || []) {
+        if (!hosts.some(h => h.host === b.host))
+            hosts.push({ host: b.host, up: true });
+    }
+    return hosts;
+}
+
+/*
+ * @version: /version of the volume, what all its hosts support; the
+ * actions they do not support are not offered.
+ */
+export function BlocksTab({ volume, version }) {
+    const { data, error, loading, reload } = usePoll(() => api.blocks(volume, true), [volume]);
+    const { data: opData, reload: reloadOps } = usePoll(() => api.operations(volume), [volume], 3000);
     const [expanded, setExpanded] = useState({});
+    const [dialog, setDialog] = useState(null);
     /* the counters more often while a block is open: its throughput chart */
     const anyOpen = Object.values(expanded).some(Boolean);
     const { data: pathData, error: pathError, history } = useIoHistory(volume, anyOpen);
+
+    const current = opData?.current || null;
+    const busyText = current && format(_("Another operation runs on this volume: $0"), operationText(current));
+    const can = {
+        create: hasFeature(version, "block_create"),
+        resize: hasFeature(version, "block_resize"),
+        delete: hasFeature(version, "block_delete"),
+    };
+    const daemonOf = host => version?.volume?.hosts?.find(h => h.host === host)?.daemon;
+
+    const openCreate = async () => {
+        setDialog({ kind: "create", loading: true });
+        try {
+            const info = await api.volume(volume);
+            setDialog({ kind: "create", info });
+        } catch (e) {
+            setDialog({ kind: "create", info: { name: volume, type: null, free_bytes: null, bricks: [] }, error: e });
+        }
+    };
+    const started = () => {
+        reload();
+        reloadOps();
+    };
+    const close = () => {
+        setDialog(null);
+        started();
+    };
+
+    const createButton = (
+        <Tooltip content={busyText} trigger={busyText ? "mouseenter focus" : "manual"}>
+            <Button id="gb-create-block" variant="primary" isAriaDisabled={Boolean(busyText)} onClick={openCreate}>
+                {_("Create block device")}
+            </Button>
+        </Tooltip>
+    );
+
+    let dialogs = null;
+    if (dialog?.kind === "create" && dialog.info) {
+        dialogs = <CreateDialog volume={dialog.info} hosts={candidateHosts(version, dialog.info)}
+                                onClose={close} onStarted={started} />;
+    } else if (dialog?.kind === "resize") {
+        dialogs = <ResizeDialog volume={volume} block={dialog.block} onClose={close} onStarted={started} />;
+    } else if (dialog?.kind === "delete") {
+        const b = dialog.block;
+        dialogs = <DeleteDialog volume={volume} block={b} onClose={close} onStarted={started}
+                                initiators={totals(pathData?.paths?.[b.name])?.initiators || []}
+                                deadHosts={b.hosts.map(h => h.host).filter(h => daemonOf(h) === "unreachable")} />;
+    }
 
     if (!data && loading)
         return <Loading />;
     if (!data)
         return <ErrorState error={error} />;
-    if (!data.blocks.length)
-        return <EmptyState><EmptyStateHeader titleText={_("No block devices")} headingLevel="h3" /></EmptyState>;
+    if (!data.blocks.length) {
+        return (
+            <>
+                <EmptyState>
+                    <EmptyStateHeader titleText={_("No block devices")} headingLevel="h3" />
+                    {can.create && <EmptyStateFooter>{createButton}</EmptyStateFooter>}
+                </EmptyState>
+                {dialogs}
+            </>
+        );
+    }
 
     const blocks = [...data.blocks].sort((a, b) => a.name.localeCompare(b.name));
     const cols = [_("Name"), _("Size"), _("HA"), _("Paths"), _("Initiators"), _("I/O"), _("State")];
     const paths = pathData?.paths || {};
+    const actions = b => {
+        const busyTip = busyText ? { tooltipProps: { content: busyText }, isAriaDisabled: true } : {};
+        const items = [];
+        if (can.resize)
+            items.push({ title: _("Resize"), onClick: () => setDialog({ kind: "resize", block: b }), ...busyTip });
+        if (can.delete) {
+            items.push({ title: _("Delete"), onClick: () => setDialog({ kind: "delete", block: b }),
+                         isDanger: true, ...busyTip });
+        }
+        return items;
+    };
 
     return (
         <>
@@ -152,14 +254,27 @@ export function BlocksTab({ volume }) {
                        title={_("The paths and I/O counters of the hosts are not available")}>
                     {pathError.message}
                 </Alert>}
-            <div className="pf-v5-u-display-flex pf-v5-u-justify-content-flex-end pf-v5-u-mb-sm">
+            <div className="pf-v5-u-display-flex pf-v5-u-justify-content-space-between pf-v5-u-align-items-center pf-v5-u-mb-sm">
+                <div className="pf-v5-u-display-flex pf-v5-u-align-items-center">
+                    {can.create && createButton}
+                    {busyText &&
+                        <span className="pf-v5-u-ml-md pf-v5-u-color-200 pf-v5-u-font-size-sm">
+                            {busyText}{" — "}
+                            <Button variant="link" isInline
+                                    onClick={() => cockpit.location.go([volume], { tab: "operations" })}>
+                                {_("Operations")}
+                            </Button>
+                        </span>}
+                </div>
                 <IoLegend />
             </div>
+            {dialogs}
             <Table aria-label={_("Block devices")} variant="compact">
                 <Thead>
                     <Tr>
                         <Th screenReaderText={_("Details")} />
-                        {cols.map(c => <Th key={c}>{c}</Th>)}
+                        {cols.map(c => <Th key={c} modifier="wrap">{c}</Th>)}
+                        <Th screenReaderText={_("Actions")} />
                     </Tr>
                 </Thead>
                 {blocks.map((b, i) => {
@@ -170,13 +285,15 @@ export function BlocksTab({ volume }) {
                                 <Tr>
                                     <Td />
                                     <Td dataLabel={cols[0]}>{b.name}</Td>
-                                    <Td colSpan={6}><StateLabel state="error" text={b.error.message} /></Td>
+                                    <Td colSpan={7}><StateLabel state="error" text={b.error.message} /></Td>
                                 </Tr>
                             </Tbody>
                         );
                     }
                     const failed = b.failed_on.length;
                     const t = totals(paths[b.name]);
+                    const op = current?.block === b.name ? current : null;
+                    const rowActions = actions(b);
                     return (
                         <Tbody key={b.name} isExpanded={open}>
                             <Tr>
@@ -190,16 +307,21 @@ export function BlocksTab({ volume }) {
                                 <Td dataLabel={cols[5]} width={15}>
                                     <Sparkline samples={history.blocks[b.name]} />
                                 </Td>
-                                <Td dataLabel={cols[6]}>
-                                    {b.create_state && b.create_state !== "done"
-                                        ? <StateLabel state={b.create_state === "failed" ? "failed" : "running"}
-                                                      text={CREATE_STATES[b.create_state]} />
-                                        : <StateLabel state={failed ? "error" : "active"}
-                                                      text={failed ? _("degraded") : _("ok")} />}
+                                <Td dataLabel={cols[6]} modifier="nowrap">
+                                    {op
+                                        ? <RunningLabel op={op} fallback={CREATE_STATES.in_progress} />
+                                        : b.create_state && b.create_state !== "done"
+                                            ? <StateLabel state={b.create_state === "failed" ? "failed" : "running"}
+                                                          text={CREATE_STATES[b.create_state]} />
+                                            : <StateLabel state={failed ? "error" : "active"}
+                                                          text={failed ? _("degraded") : _("ok")} />}
+                                </Td>
+                                <Td isActionCell>
+                                    {rowActions.length > 0 && <ActionsColumn items={rowActions} />}
                                 </Td>
                             </Tr>
                             <Tr isExpanded={open}>
-                                <Td colSpan={8}>
+                                <Td colSpan={9}>
                                     <ExpandableRowContent>
                                         {open && <BlockDetails b={b} paths={paths[b.name]}
                                                                samples={history.blocks[b.name]} />}

@@ -426,3 +426,237 @@ msgstr "создан"
 
 msgid "down"
 msgstr "остановлен"
+
+msgid "deleting"
+msgstr "удаляется"
+
+msgid "resizing"
+msgstr "меняется размер"
+
+msgid "Another operation runs on this volume: $0"
+msgstr "На этом томе выполняется другая операция: $0"
+
+msgid "create"
+msgstr "создание"
+
+msgid "delete"
+msgstr "удаление"
+
+msgid "resize"
+msgstr "изменение размера"
+
+msgid "rebalance"
+msgstr "перебалансировка"
+
+msgid "maintenance start"
+msgstr "вывод в обслуживание"
+
+msgid "maintenance stop"
+msgstr "возврат из обслуживания"
+
+msgid "Create block device"
+msgstr "Создать блочное устройство"
+
+msgid "Resize"
+msgstr "Изменить размер"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Actions"
+msgstr "Действия"
+
+msgid "Another operation runs on this volume"
+msgstr "На этом томе выполняется другая операция"
+
+msgid "A host does not answer"
+msgstr "Хост не отвечает"
+
+msgid "A block device with this name exists"
+msgstr "Блочное устройство с таким именем уже есть"
+
+msgid "Not enough space on the volume"
+msgstr "На томе не хватает места"
+
+msgid "The request was refused"
+msgstr "Запрос отклонён"
+
+msgid "The block device does not exist any more"
+msgstr "Блочного устройства уже нет"
+
+msgid "Not allowed"
+msgstr "Не разрешено"
+
+msgid "The change failed"
+msgstr "Изменение не удалось"
+
+msgid "Unit"
+msgstr "Единица"
+
+msgid "The operation goes on when this dialog is closed: it stays in the Operations tab."
+msgstr "Операция продолжится и после закрытия окна: её видно на вкладке «Операции»."
+
+msgid "done"
+msgstr "готово"
+
+msgid "The operation failed"
+msgstr "Операция не удалась"
+
+msgid "Can not read the progress, the operation may still run"
+msgstr "Не удаётся прочитать прогресс, операция, возможно, ещё идёт"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Letters, digits, _ and -, at most 254 characters"
+msgstr "Буквы, цифры, _ и -, не больше 254 символов"
+
+msgid "A size above zero"
+msgstr "Размер больше нуля"
+
+msgid "The volume has $0 free"
+msgstr "На томе доступно $0"
+
+msgid "At least one host"
+msgstr "Хотя бы один хост"
+
+msgid "1 to 1024 MiB"
+msgstr "от 1 до 1024 МиБ"
+
+msgid "A multiple of 512"
+msgstr "Кратно 512"
+
+msgid "1 to 3600 seconds"
+msgstr "от 1 до 3600 секунд"
+
+msgid "Confirm a thin block device"
+msgstr "Подтвердите тонкое блочное устройство"
+
+msgid "Create anyway"
+msgstr "Всё равно создать"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Create a block device on $0"
+msgstr "Создать блочное устройство на $0"
+
+msgid "Creating $0"
+msgstr "Создаётся $0"
+
+msgid "Block device $0 is created"
+msgstr "Блочное устройство $0 создано"
+
+msgid "Create"
+msgstr "Создать"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "$0 free on the volume"
+msgstr "На томе доступно $0"
+
+msgid "$0 (does not answer)"
+msgstr "$0 (не отвечает)"
+
+msgid "Every chosen host exports the block: $0 paths (HA $0)."
+msgstr "Каждый выбранный хост экспортирует блок: путей — $0 (HA $0)."
+
+msgid "Full"
+msgstr "Полное"
+
+msgid "The whole size is allocated now. Takes a while on big devices."
+msgstr "Весь объём выделяется сразу. На больших устройствах это небыстро."
+
+msgid "Thin"
+msgstr "Тонкое"
+
+msgid "Space is allocated on write."
+msgstr "Место выделяется при записи."
+
+msgid "The volume is dispersed: block devices there need full preallocation."
+msgstr "Том dispersed: блочным устройствам на нём нужно полное предвыделение."
+
+msgid "More options"
+msgstr "Дополнительно"
+
+msgid "Initiators log in with a user name and password"
+msgstr "Инициаторы входят по имени и паролю"
+
+msgid "MiB, 1 to 1024"
+msgstr "МиБ, от 1 до 1024"
+
+msgid "Bytes, a multiple of 512"
+msgstr "Байт, кратно 512"
+
+msgid "Seconds, 1 to 3600"
+msgstr "Секунд, от 1 до 3600"
+
+msgid "$0 has $1 now"
+msgstr "Размер $0 теперь $1"
+
+msgid "The initiators see the new size after a rescan, on each of them:"
+msgstr "Инициаторы увидят новый размер после пересканирования, на каждом из них:"
+
+msgid "Resize $0"
+msgstr "Изменить размер $0"
+
+msgid "Resizing $0"
+msgstr "Меняется размер $0"
+
+msgid "Shrink"
+msgstr "Уменьшить"
+
+msgid "Current size"
+msgstr "Текущий размер"
+
+msgid "New size"
+msgstr "Новый размер"
+
+msgid "That is the current size"
+msgstr "Это текущий размер"
+
+msgid "Shrinking cuts off $0 at the end of the device"
+msgstr "Уменьшение отрежет $0 в конце устройства"
+
+msgid "Whatever the initiators keep there is lost: shrink the file system or volume on it first."
+msgstr "Всё, что инициаторы хранят там, пропадёт: сначала уменьшите файловую систему или том на устройстве."
+
+msgid "I understand that this data is lost"
+msgstr "Я понимаю, что эти данные пропадут"
+
+msgid "Delete $0"
+msgstr "Удалить $0"
+
+msgid "The block device does not exist any more."
+msgstr "Блочного устройства уже нет."
+
+msgid "Deleting $0"
+msgstr "Удаляется $0"
+
+msgid "Block device $0 is deleted"
+msgstr "Блочное устройство $0 удалено"
+
+msgid "Initiators logged in to $0 lose the device"
+msgstr "Инициаторы, подключённые к $0, потеряют устройство"
+
+msgid "The targets of $0 are removed on all its hosts."
+msgstr "Target $0 удаляется на всех его хостах."
+
+msgid "Remove the backing file too"
+msgstr "Удалить и файл с данными"
+
+msgid "All data of $0 ($1) is lost."
+msgstr "Все данные $0 ($1) пропадут."
+
+msgid "The file stays in /block-store of the volume and can be used for a new block device."
+msgstr "Файл останется в /block-store тома, его можно использовать для нового блочного устройства."
+
+msgid "Delete although $0 do not answer"
+msgstr "Удалить, хотя $0 не отвечают"
+
+msgid "Their target of this block is not removed: failures there are ignored."
+msgstr "На них target этого блока не удаляется: ошибки там пропускаются."
+
+msgid "Type $0 to confirm"
+msgstr "Введите $0 для подтверждения"

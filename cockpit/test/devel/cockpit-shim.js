@@ -16,6 +16,8 @@
     };
     const scenario = new URLSearchParams(location.search).get("scenario") || store.get("gb-dev-scenario", "healthy");
     store.set("gb-dev-scenario", scenario);
+    /* the changes of the mock are kept per session: the UI tests have their own */
+    const session = new URLSearchParams(location.search).get("session") || "";
     const lang = (document.cookie.match(/(?:^|; )CockpitLang=([^;]*)/) || [])[1] || "en";
 
     const listeners = {};
@@ -90,7 +92,7 @@
                     const r = await fetch(path + q, {
                         method,
                         body: body || undefined,
-                        headers: Object.assign({ "X-GB-Scenario": scenario }, headers || {}),
+                        headers: Object.assign({ "X-GB-Scenario": scenario, "X-GB-Session": session }, headers || {}),
                     });
                     const text = await r.text();
                     const problem = r.headers.get("X-GB-Problem");

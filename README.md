@@ -648,9 +648,14 @@ authentication; let only the nodes of the cluster reach it (see BACKLOG.md).
 `cockpit-gluster-block` (EL, noarch) adds "Gluster Block" to Cockpit: the
 gluster volumes, the block devices of a volume, its hosts with the paths of
 every block (prio path = active/optimized), and the running or last long
-operation with its progress. It talks to gluster-block-apid on the node
-through the Cockpit bridge as superuser (administrative access). Changes
-(create, resize, delete, prio paths, maintenance) come in the next versions.
+operation with its progress. Block devices are created, resized and deleted
+there: the dialogs check the input, ask what gluster-blockd asks to confirm
+(a thin block on a dispersed volume), need a check box to shrink and the
+name typed to delete, and show the progress of the operation; while one
+runs on the volume the others wait. Actions that a host of the volume does
+not support are not offered. It talks to gluster-block-apid on the node
+through the Cockpit bridge as superuser (administrative access). Prio paths
+and maintenance come in the next versions.
 <pre>
 <b># dnf install cockpit-gluster-block gluster-block-api</b>
 <b># systemctl enable --now gluster-block-apid cockpit.socket</b>
@@ -667,13 +672,15 @@ Development, in [cockpit/](cockpit/); node runs in containers only
 | `make -C cockpit devel-container` | real Cockpit (systemd, privileged container) with the mock apid, http://localhost:9090/gluster-block, admin / admin, administrative access through sudo; `GB_SCENARIO=host-down` and so on |
 | `make -C cockpit devel-install` | on a node: use `cockpit/dist` instead of the package (`devel-uninstall` undoes it) |
 | `make -C cockpit watch RSYNC=node1` | rebuild on changes and copy to node1 |
-| `make -C cockpit screenshots` | every page in every scenario into `cockpit/test-results/screenshots/` (CI keeps them per pull request) |
+| `make -C cockpit screenshots` | every page in every scenario and the dialogs into `cockpit/test-results/screenshots/` (CI keeps them per pull request) |
 | `make -C cockpit rpm` | `build/cockpit/rpms/cockpit-gluster-block-*.noarch.rpm` |
 
-Scenarios of the mock: healthy, big (500 blocks, 8 hosts), host-down,
+Scenarios of the mock: healthy, big (500 blocks, 8 hosts), wide (5 hosts,
+a dispersed volume, blocks with several initiators), host-down,
 maintenance, mixed-versions (a host with an old gluster-blockd), errors,
-slow, apid-down. Translations are in `cockpit/po/` (`make -C cockpit pot`
-updates the template).
+slow, apid-down. Creates, resizes and deletes run in the mock as operations
+that take some seconds and stay until it stops. Translations are in
+`cockpit/po/` (`make -C cockpit pot` updates the template).
 
 A restarted gluster-blockd of an older version is refused with 503
 `daemon_incompatible` until it is upgraded: both come from the same build,

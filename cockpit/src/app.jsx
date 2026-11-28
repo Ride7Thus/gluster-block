@@ -45,7 +45,7 @@ function VersionAlerts({ version }) {
 }
 
 function VolumePage({ volume, tab }) {
-    /* what all hosts of the volume support, for the actions of the next stages */
+    /* what all hosts of the volume support: the actions offered */
     const { data: version } = usePoll(() => api.version(volume), [volume], 60000);
     const active = TABS.includes(tab) ? tab : "blocks";
     const select = (e, key) => cockpit.location.go([volume], { tab: key });
@@ -68,7 +68,7 @@ function VolumePage({ volume, tab }) {
                 </Tabs>
             </PageSection>
             <PageSection>
-                {active === "blocks" && <BlocksTab volume={volume} />}
+                {active === "blocks" && <BlocksTab volume={volume} version={version} />}
                 {active === "hosts" && <HostsTab volume={volume} />}
                 {active === "operations" && <OperationsTab volume={volume} />}
             </PageSection>

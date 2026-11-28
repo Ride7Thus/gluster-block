@@ -23,6 +23,21 @@ const STATES = {
     interrupted: _("interrupted"),
 };
 
+const NAMES = {
+    create: _("create"),
+    delete: _("delete"),
+    "modify-size": _("resize"),
+    rebalance: _("rebalance"),
+    "maintenance-start": _("maintenance start"),
+    "maintenance-stop": _("maintenance stop"),
+};
+
+/* "resize db-data": what an operation does, for people */
+export function operationText(op) {
+    const name = NAMES[op.operation] || op.operation || "?";
+    return op.block ? `${name} ${op.block}` : name;
+}
+
 export function OperationCard({ op, title }) {
     const item = (term, value) => (
         <DescriptionListGroup>
@@ -49,7 +64,7 @@ export function OperationCard({ op, title }) {
                            title={op.error.message || format(_("error $0"), op.error.errno)} />}
                 <DescriptionList isCompact isHorizontal columnModifier={{ lg: "2Col" }}
                                  horizontalTermWidthModifier={{ default: "20ch" }}>
-                    {item(_("Operation"), op.operation || "—")}
+                    {item(_("Operation"), op.operation ? NAMES[op.operation] || op.operation : "—")}
                     {item(_("Block"), op.block || "—")}
                     {item(_("Phase"), op.phase || "—")}
                     {item(_("Node"), op.node || "—")}

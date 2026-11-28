@@ -47,8 +47,11 @@ function uuid(r) {
     return `${h(8)}-${h(4)}-4${h(3)}-a${h(3)}-${h(12)}`;
 }
 
-/* the cluster of a scenario: hosts, volumes, blocks, operations */
-export function cluster(name, now = Math.floor(Date.now() / 1000), started = now - 20) {
+/*
+ * The cluster of a scenario: hosts, volumes, blocks, operations; with
+ * @changes (newChanges(), write()) what the plugin changed laid over it.
+ */
+export function cluster(name, now = Math.floor(Date.now() / 1000), started = now - 20, changes = null) {
     const r = rng(42);
     const nhosts = name === "big" ? 8 : name === "wide" ? 5 : 3;
     const hosts = Array.from({ length: nhosts }, (_, i) => ({
@@ -135,9 +138,12 @@ export function cluster(name, now = Math.floor(Date.now() / 1000), started = now
     /* preallocated blocks take their whole size; "big" fills the volume up */
     const used = blocks.reduce((n, b) => n + (b.prealloc === "full" ? b.size : Math.floor(b.size / 10)), 0);
     const vmSize = name === "big" ? Math.ceil(used / 0.9 / (1024 * GIB)) * 1024 * GIB : 4 * 1024 * GIB;
+    /* "wide": vmstore is dispersed over its 5 hosts, thin blocks there need a confirmation */
+    const wide = name === "wide";
     const volumes = [
-        { name: "vmstore", type: "replicate", status: "started", brick_count: "1 x 3 = 3",
-          bricks: hosts.slice(0, 3).map(h => ({ host: h.host, path: "/bricks/vmstore", arbiter: false })),
+        { name: "vmstore", type: wide ? "disperse" : "replicate", status: "started",
+          brick_count: wide ? "1 x (4 + 1) = 5" : "1 x 3 = 3",
+          bricks: hosts.slice(0, wide ? 5 : 3).map(h => ({ host: h.host, path: "/bricks/vmstore", arbiter: false })),
           block_hosting: true, blocks: blocks.length,
           size_bytes: vmSize, used_bytes: used, free_bytes: vmSize - used, error: null },
         { name: "ec-archive", type: "disperse", status: "started", brick_count: "1 x (2 + 1) = 3",
@@ -149,7 +155,59 @@ export function cluster(name, now = Math.floor(Date.now() / 1000), started = now
           block_hosting: null, blocks: null, size_bytes: null, used_bytes: null, free_bytes: null, error: null },
     ];
 
-    return { name, hosts, blocks, ops, volumes, now, started };
+    const c = { name, hosts, blocks, ops, volumes, now, started };
+    if (changes)
+        apply(c, changes);
+    return c;
+}
+
+/* ------------------------------------------------------------------------
+ * changes of the plugin: create, resize and delete run as operations in
+ * time, like the daemon does them, and change the cluster when they end
+ * ------------------------------------------------------------------------ */
+
+export function newChanges() {
+    return { ops: [], next: 1 };
+}
+
+/* seconds an operation of the mock takes */
+const DURATION = { create: 20, "create-thin": 4, "modify-size": 12, delete: 6 };
+
+function opJson(c, o) {
+    const end = o.started + o.duration;
+    const running = c.now < end;
+    const part = Math.max(0, Math.min(1, (c.now - o.started) / o.duration));
+    const done = Math.floor(part * o.total);
+    return {
+        id: o.id, volume: "vmstore", operation: o.operation, block: o.block, gbid: o.gbid,
+        node: c.hosts[0].host, state: running ? "running" : "succeeded", phase: running ? o.phase : "done",
+        size_bytes: o.size_bytes,
+        allocated: o.bytes ? `${Math.round(done / GIB)} GiB of ${Math.round(o.total / GIB)} GiB` : null,
+        step: running ? { name: o.step, done, total: o.total, percent: Math.floor(100 * part),
+                          remaining_sec: Math.max(1, end - c.now) } : null,
+        started_at: o.started, updated_at: running ? c.now : end, finished_at: running ? null : end, error: null,
+    };
+}
+
+function apply(c, changes) {
+    for (const o of changes.ops) {
+        const running = c.now < o.started + o.duration;
+        const i = c.blocks.findIndex(b => b.name === o.block);
+        if (o.operation === "create" && i < 0)
+            c.blocks.push({ ...o.spec, createState: running ? "in_progress" : "done" });
+        else if (o.operation === "modify-size" && !running && i >= 0)
+            c.blocks[i].size = o.size_bytes;
+        else if (o.operation === "delete" && !running && i >= 0)
+            c.blocks.splice(i, 1);
+        if (running)
+            c.ops.current = opJson(c, o);
+        else
+            c.ops.last = opJson(c, o);
+    }
+    const vm = c.volumes[0];
+    vm.blocks = c.blocks.length;
+    vm.used_bytes = c.blocks.reduce((n, b) => n + (b.prealloc === "full" ? b.size : Math.floor(b.size / 10)), 0);
+    vm.free_bytes = Math.max(0, vm.size_bytes - vm.used_bytes);
 }
 
 /* MB through a path after @t seconds: grows all the time, at a varying rate */
@@ -181,7 +239,7 @@ function blockJson(c, b) {
         resize_failed_on: [],
         portals: b.hosts.filter(h => !b.failed.includes(h)).map(h => `${h}:3260`),
         io_timeout_sec: null, ring_buffer_mb: null, block_size: null,
-        prealloc: b.prealloc, create_state: "done",
+        prealloc: b.prealloc, create_state: b.createState || "done",
         auth: { enabled: b.auth, username: b.auth ? b.gbid : null },
     };
 }
@@ -303,6 +361,141 @@ export function answer(c, segs, query = {}) {
             : err(404, "operation_not_found", `operation ${s[3]} is not known on volume ${v.name}`, 2);
     }
     return err(404, "not_found", "no such resource");
+}
+
+const NAME_RE = /^[A-Za-z0-9_-]{1,254}$/;
+const CREATE_FIELDS = ["name", "size_bytes", "hosts", "ha", "auth", "prealloc", "zerofill", "ring_buffer_mb",
+                       "block_size", "io_timeout_sec", "storage", "confirm"];
+
+function badFields(body, allowed) {
+    if (!body || typeof body !== "object" || Array.isArray(body))
+        return "the body must be a JSON object";
+    const unknown = Object.keys(body).filter(k => !allowed.includes(k));
+    return unknown.length ? `unknown field ${unknown[0]}` : null;
+}
+
+/* the first host of @hosts that does not answer */
+function deadHost(c, hosts) {
+    return hosts.find(h => c.hosts.find(x => x.host === h)?.daemon === "unreachable");
+}
+
+function accepted(changes, c, o) {
+    o.id = `00000000-0000-4000-8000-${String(changes.next++).padStart(12, "0")}`;
+    o.started = c.now;
+    changes.ops.push(o);
+    return { status: 202, body: { id: o.id, volume: "vmstore", operation: o.operation, block: o.block,
+                                  state: "running", error: null, result: null } };
+}
+
+/*
+ * The answer of the mock to POST/PATCH/DELETE of blocks in cluster @c (with
+ * @changes laid over it); a change the mock accepts goes into @changes.
+ */
+export function write(c, changes, method, segs, query = {}, body = null) {
+    const s = segs.slice(2);
+    if (segs[0] !== "api" || segs[1] !== "v1" || s[0] !== "volumes" || s[2] !== "blocks" || s.length > 4)
+        return err(405, "method_not_allowed", `the mock does not change ${segs.join("/")} yet`);
+    /* the errors of the volume, as for reading */
+    const pre = answer(c, ["api", "v1", "volumes", s[1], "blocks"]);
+    if (pre.status !== 200)
+        return pre;
+    const v = c.volumes.find(x => x.name === s[1]);
+    if (v.name !== "vmstore")
+        return err(405, "method_not_allowed", "the mock changes only vmstore");
+    const busy = () => c.ops.current &&
+        err(423, "volume_busy", `another operation runs on volume ${v.name}: ${c.ops.current.operation} ${c.ops.current.block}`);
+
+    if (s.length === 3 && method === "POST") {
+        const bad = badFields(body, CREATE_FIELDS);
+        if (bad)
+            return err(400, "invalid_request", bad);
+        if (!NAME_RE.test(body.name || ""))
+            return err(400, "invalid_request", "name: letters, digits, _ and -, at most 254");
+        if (!Number.isInteger(body.size_bytes) || body.size_bytes < 1)
+            return err(400, "invalid_request", "size_bytes: a positive integer");
+        if (!Array.isArray(body.hosts) || !body.hosts.length || body.hosts.some(h => typeof h !== "string"))
+            return err(400, "invalid_request", "hosts: a list of IP addresses");
+        if (body.ha !== undefined && body.ha !== body.hosts.length)
+            return err(400, "invalid_request", "ha must be the number of hosts");
+        const unknown = body.hosts.find(h => !c.hosts.some(x => x.host === h));
+        if (unknown)
+            return err(400, "invalid_request", `host ${unknown} runs no gluster-blockd of this cluster`);
+        const old = c.blocks.find(b => b.name === body.name);
+        if (old) {
+            return old.size === body.size_bytes && old.hosts.join() === body.hosts.join()
+                ? ok(blockJson(c, old))
+                : err(409, "already_exists", `block ${v.name}/${body.name} already exists`, 17);
+        }
+        const thin = body.prealloc === "no";
+        if (thin && v.type === "disperse" && !body.confirm) {
+            return err(409, "confirm_required",
+                       `WARNING: volume ${v.name} is a dispersed (erasure coded) volume.\n` +
+                       "A thin provisioned block file ('prealloc no') allocates space on the fly on such a " +
+                       "volume, which can race with concurrent writes and UNMAP/WRITE SAME from the initiator " +
+                       "and lead to I/O errors or inconsistent data.\nUse 'prealloc full' for blocks on dispersed volumes.");
+        }
+        const dead = deadHost(c, body.hosts);
+        if (dead)
+            return err(502, "host_unreachable", `host ${dead} does not answer: No route to host`, 113);
+        if (!thin && body.size_bytes > v.free_bytes)
+            return err(409, "no_space", `volume ${v.name} has ${v.free_bytes} bytes free`, 28);
+        if (busy())
+            return busy();
+        const gbid = `0c0ffee0-${String(changes.next).padStart(4, "0")}-4000-a000-${body.name.length.toString(16).padStart(12, "0")}`;
+        return accepted(changes, c, {
+            operation: "create", block: body.name, gbid, size_bytes: body.size_bytes,
+            duration: DURATION[thin ? "create-thin" : "create"],
+            phase: thin ? "configuring hosts" : "allocating storage",
+            step: thin ? "configuring hosts" : "allocating space",
+            total: thin ? body.hosts.length : body.size_bytes, bytes: !thin,
+            spec: { name: body.name, gbid, size: body.size_bytes, hosts: body.hosts, prio: body.hosts[0],
+                    auth: Boolean(body.auth), prealloc: thin ? "no" : "full", failed: [], initiators: [] },
+        });
+    }
+    if (s.length !== 4 || !["PATCH", "DELETE"].includes(method))
+        return err(405, "method_not_allowed", `${method} is not allowed here`);
+
+    const b = c.blocks.find(x => x.name === s[3]);
+    if (method === "DELETE") {
+        if (body)
+            return err(400, "invalid_request", "delete takes no body: unlink_storage and force are query arguments");
+        if (!b)
+            return { status: 204, body: null };
+        const force = query.force === "1" || query.force === "true";
+        const dead = deadHost(c, b.hosts);
+        if (dead && !force)
+            return err(502, "host_unreachable", `host ${dead} does not answer: No route to host; force deletes anyway`, 113);
+        if (busy())
+            return busy();
+        return accepted(changes, c, {
+            operation: "delete", block: b.name, gbid: b.gbid, size_bytes: b.size, duration: DURATION.delete,
+            phase: "deleting on hosts", step: "deleting on hosts", total: b.hosts.length,
+        });
+    }
+
+    const bad = badFields(body, ["size_bytes", "force", "auth", "prio_path"]);
+    if (bad)
+        return err(400, "invalid_request", bad);
+    if (!b)
+        return err(404, "block_not_found", `block ${v.name}/${s[3]} does not exist`, 2);
+    if (body.size_bytes === undefined)
+        return err(405, "method_not_allowed", "the mock changes only size_bytes yet");
+    if (!Number.isInteger(body.size_bytes) || body.size_bytes < 1)
+        return err(400, "invalid_request", "size_bytes: a positive integer");
+    if (body.size_bytes < b.size && !body.force) {
+        return err(409, "force_required", `block ${v.name}/${b.name} has ${b.size} bytes, shrinking it to ` +
+                   `${body.size_bytes} loses the data at its end: send "force": true`);
+    }
+    const dead = deadHost(c, b.hosts);
+    if (dead)
+        return err(502, "host_unreachable", `host ${dead} does not answer: No route to host`, 113);
+    if (busy())
+        return busy();
+    return accepted(changes, c, {
+        operation: "modify-size", block: b.name, gbid: b.gbid, size_bytes: body.size_bytes,
+        duration: DURATION["modify-size"], phase: "resizing on hosts", step: "resizing on hosts",
+        total: b.hosts.length,
+    });
 }
 
 /* the paths the contract test asks in every scenario */
