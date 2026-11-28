@@ -15,21 +15,65 @@ gluster-blockd checks, and keeps the LIO configuration as a directory tree
 like configfs, under $GB_FAKE_CONFIGFS (default /sys/kernel/config/target,
 a tmpfs per test host), where gluster-blockd reads it:
 
-  core/user_0/<block>/{alua/<group>/, .cfgstring, .size}
-  iscsi/<iqn>/tpgt_<n>/{enable, np/<ip>:3260/, dynamic_sessions,
+  core/user_0/<block>/{alua/<group>/, .cfgstring, .size, .attr/<name>}
+  iscsi/<iqn>/tpgt_<n>/{enable, np/<ip>:3260/, dynamic_sessions, .attr/<name>,
                         lun/lun_0/{alua_tg_pt_gp, statistics/scsi_tgt_port/*}}
+
+Every call is logged, one JSON line, to $GB_TARGETCLI_LOG (default
+/var/log/gluster-block/targetcli-calls.log, the log directory of the
+host): the arguments, the commands read from stdin and its kind, "read"
+(ls, status, version), "prefs" (set global, --disable-daemon: settings of
+targetcli itself, not LIO) or "change" (everything else, saveconfig too). The upgrade test
+checks that a new gluster-blockd makes no "change" call on its own.
 """
 
 import fcntl
+import json
 import os
 import re
 import shutil
 import sys
+import time
 
 ROOT = os.environ.get("GB_FAKE_CONFIGFS", "/sys/kernel/config/target")
 CORE = os.path.join(ROOT, "core", "user_0")
 ISCSI = os.path.join(ROOT, "iscsi")
 GLFS = "/backstores/user:glfs"
+CALLS = os.environ.get("GB_TARGETCLI_LOG", "/var/log/gluster-block/targetcli-calls.log")
+
+READ_ONLY = re.compile(r"^(--version|version|ls|.* ls|/iscsi/\S+ status)$")
+
+
+def kind(args, lines):
+    cmds = [line.strip() for line in lines if line.strip() and line.strip() not in ("exit", "ls")]
+    if not cmds and (not args or READ_ONLY.match(args)):
+        return "read"
+    if not cmds and (args.startswith("set global ") or args == "--disable-daemon"):
+        return "prefs"
+    return "change"
+
+
+def log_call(args, lines):
+    try:
+        with open(CALLS, "a") as f:
+            f.write(json.dumps({"t": time.time(), "pid": os.getpid(), "ppid": os.getppid(),
+                                "args": args, "stdin": lines, "kind": kind(args, lines)}) + "\n")
+    except OSError:
+        pass
+
+
+def attr_dir(path):
+    """where the attributes of a configfs object of the command go"""
+    m = re.match(GLFS + r"/(\S+)$", path)
+    if m:
+        return os.path.join(CORE, m.group(1), ".attr")
+    m = re.match(r"/iscsi/(\S+?)/tpg(\d+)$", path)
+    if m:
+        return os.path.join(tpgdir(m.group(1), m.group(2)), ".attr")
+    m = re.match(r"/iscsi/(\S+?)/tpg(\d+)/(\S+)$", path)
+    if m:
+        return os.path.join(tpgdir(m.group(1), m.group(2)), ".attr", m.group(3).replace("/", "_"))
+    return None
 
 
 def write(path, value):
@@ -159,8 +203,12 @@ def run(line, out):
               1 if m.group(3) == "enable" else 0)
         out.append("The TPGT has been %sd." % m.group(3))
         return
-    if " set attribute " in line or " set auth " in line or " set alua " in line:
-        for k, v in re.findall(r"(\w+)=(\S+)", line):
+    m = re.match(r"(\S+) set (attribute|auth|alua|parameter) (.*)$", line)
+    if m:
+        d = attr_dir(m.group(1))
+        for k, v in re.findall(r"(\w+)=(\S+)", m.group(3)):
+            if d:
+                write(os.path.join(d, "%s.%s" % (m.group(2), k)), v)
             out.append("Parameter %s is now '%s'." % (k, v))
         return
     if line.endswith("saveconfig"):
@@ -173,6 +221,9 @@ def main():
     fcntl.flock(lock, fcntl.LOCK_EX)
 
     args = " ".join(sys.argv[1:])
+    # commands come on stdin only when no command is on the command line
+    lines = [] if args or sys.stdin.isatty() else sys.stdin.read().splitlines()
+    log_call(args, lines)
     if args in ("--version", "version"):
         print("targetcli version 2.1.53")
         return 0
@@ -197,7 +248,7 @@ def main():
         return 0
 
     out = []
-    for line in sys.stdin.read().splitlines():
+    for line in lines:
         run(line, out)
     print("\n".join(out))
     return 0

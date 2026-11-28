@@ -745,6 +745,31 @@ A restarted gluster-blockd of an older version is refused with 503
 `daemon_incompatible` until it is upgraded: both come from the same build,
 an upgrade of the packages restarts both.
 
+### Upgrades
+
+The version is `0.MAJOR.PATCH`: the middle number is the major version.
+Within one major version (0.5.x to a later 0.5.y), upgrading the packages
+or only gluster-blockd, host by host or all at once, on volumes with running
+block devices:
+
+- keeps the IQN of every block and its metadata on the volume;
+- does not change LIO: targets, TPGs and which of them are enabled,
+  portals, LUNs, backstores and their attributes, ALUA groups, ACLs and
+  CHAP stay as they are, no targetcli or targetctl call changes them;
+- does not stop, restart or signal tcmu-runner;
+- does not restart or stop `gluster-block-target.service` (its stop clears
+  all LIO configuration of the host); only gluster-blockd is restarted, the
+  initiators do not notice it;
+- keeps block devices created by the older version manageable (info,
+  resize, prio-path, maintenance, delete) and lets hosts of both versions
+  work together during a rolling upgrade.
+
+A change that cannot keep this is released with a new major version (0.6.0)
+and a migration section in NEWS. `tests/functional/test_upgrade.py` (rolling
+upgrade of a cluster from the last two releases) and
+`tests/upgrade/packages.sh` (RPM on Rocky 9, deb on Debian 12, from the last
+two releases) check it in CI.
+
 ------
 
 ## About Gluster

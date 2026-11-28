@@ -98,7 +98,12 @@ gluster_up() {
 	gluster --mode=script volume create dv disperse 3 redundancy 1 \
 		$IP:/bricks/d1 $IP:/bricks/d2 $IP:/bricks/d3 force >/dev/null || die "create dv"
 	gluster --mode=script volume create plain $IP:/bricks/p1 force >/dev/null || die "create plain"
-	for v in rv dv plain; do gluster --mode=script volume start $v >/dev/null || die "start $v"; done
+	# the volumes of the upgrade test (test_upgrade.py), one per release
+	for u in uv1 uv2; do
+		gluster --mode=script volume create $u replica 3 \
+			$IP:/bricks/$u-1 $IP:/bricks/$u-2 $IP:/bricks/$u-3 force >/dev/null || die "create $u"
+	done
+	for v in rv dv plain uv1 uv2; do gluster --mode=script volume start $v >/dev/null || die "start $v"; done
 	sleep 3
 }
 
@@ -172,43 +177,95 @@ hostn() {
 	ip netns exec $ns ip link set ${ns}b up
 	ip netns exec $ns ip link set lo up
 	ip netns exec $ns ip route add default via $net.1
-	mkdir -p /tmp/log$n /tmp/run$n
+	# its /run and its configfs (LIO) outlive a restart of its gluster-blockd
+	mkdir -p /tmp/log$n /tmp/run$n/root /tmp/cfg$n/target/core /tmp/cfg$n/target/iscsi
 	echo $net.2
 }
 
 hostn_start() { # n [gluster-blockd binary]
-	local n=$1 ns=gbh$1 bin=${2:-gluster-blockd}
+	local n=$1 ns=gbh$1 bin=${2:-gluster-blockd} old=
+	# a build of an older release keeps its socket, lock and logs under its
+	# prefix, shared by the hosts that run it: each host gets its own
+	case "$bin" in
+	"$OUT"/old/*/sbin/gluster-blockd) old=${bin%/sbin/gluster-blockd} ;;
+	esac
 	# 'ip netns exec' mounts a new /sys, mount the configfs of the host on it;
 	# started from a subshell, it is not a job of the test shell
 	(ip netns exec $ns unshare -m sh -c "
-		mount -t tmpfs tmpfs /run && mkdir -p /run/gluster-block
+		mount --bind /tmp/run$n/root /run && mkdir -p /run/gluster-block
 		mount --bind /tmp/log$n /var/log/gluster-block
-		mount -t tmpfs tmpfs /sys/kernel/config
-		mkdir -p /sys/kernel/config/target/core /sys/kernel/config/target/iscsi
+		mount --bind /tmp/cfg$n /sys/kernel/config
 		mount --bind /run /var/run 2>/dev/null
-		rpcbind -w 2>/dev/null || rpcbind
+		if [ -n '$old' ]; then
+			mount --bind /run '$old/var/run'
+			mount --bind /tmp/log$n '$old/var/log/gluster-block'
+		fi
+		# rpcbind of this host stays over a restart of gluster-blockd
+		ss -ltn | grep -q ':111 ' || rpcbind -w 2>/dev/null || rpcbind
 		echo \$\$ > /tmp/run$n/pid
 		export GB_METRICS_FILE=$OUT/metrics/host$n.prom GB_METRICS_INTERVAL=2 GB_METRICS_META_INTERVAL=5
-		exec $bin --log-level DEBUG" > "$OUT/blockd-$n.out" 2>&1 &)
+		# glusterd runs on host 1 only: the volumes are reached there
+		export GB_BHV_VOLSERVER=$IP
+		exec $bin --log-level DEBUG" >> "$OUT/blockd-$n.out" 2>&1 &)
 	wait_port $ns 24010 || die "gluster-blockd of host $n"
 }
 
+# the gluster-blockd processes of host N (N > 1): those of its network namespace
+hostn_blockd_pids() {
+	local p
+	for p in $(ip netns pids gbh$1); do
+		[ "$(cat /proc/$p/comm 2>/dev/null)" = gluster-blockd ] && echo $p
+	done
+}
+
+# stop gluster-blockd of host N as systemd does (SIGTERM), its LIO and
+# tcmu-runner stay; wait until it is gone
+hostn_blockd_stop() {
+	local i
+	hostn_blockd_pids "$1" | xargs -r kill
+	for i in $(seq 1 40); do
+		[ -z "$(hostn_blockd_pids "$1")" ] && return 0
+		sleep 0.5
+	done
+	die "gluster-blockd of host $1 does not stop"
+}
+
+# run a command on host N in its namespaces (its configfs, its /run): on_host
+# needs the pid of a process there, the pid file is written at each start
+hostn_cli() { # n binary args...
+	local n=$1; shift
+	nsenter -t "$(cat /tmp/run$n/pid)" -m -n "$@"
+}
+
 # gluster-blockd of an older release, built once from its tag into
-# $OUT/old/<tag> (CI caches it): the daemon and its capabilities, no install
-# (that would write /etc of the cluster)
+# $OUT/old/<tag> (CI caches it): the daemon, its cli and its capabilities,
+# no install (that would write /etc of the cluster)
 build_old() { # tag
 	local tag=$1 dir=$OUT/old/$1 src=/tmp/old-$1
-	[ -x "$dir/sbin/gluster-blockd" ] && return 0
-	log "gluster-block $tag for the mixed cluster"
+	[ -x "$dir/sbin/gluster-blockd" ] && [ -x "$dir/sbin/gluster-block" ] && return 0
+	log "gluster-block $tag"
 	rm -rf "$src" && mkdir -p "$src"
 	git -c safe.directory='*' -C "$GB_TEST_SRC" archive "$tag" | tar -x -C "$src" ||
 		die "no tag $tag (fetch the tags: git fetch --tags)"
 	(cd "$src" && ./autogen.sh && ./configure --prefix="$dir" --localstatedir="$dir/var" &&
 		make -j"$(nproc)") > "$OUT/old-$tag.log" 2>&1 || die "build of $tag, see $OUT/old-$tag.log"
 	install -D -m 0755 "$src/daemon/gluster-blockd" "$dir/sbin/gluster-blockd"
+	install -D -m 0755 "$src/cli/gluster-block" "$dir/sbin/gluster-block"
 	install -D -m 0644 "$src/utils/gluster-block-caps.info" \
 		"$dir/var/lib/gluster-block/gluster-block-caps.info"
 	mkdir -p "$dir/var/run" "$dir/var/log/gluster-block"
+}
+
+# three hosts N..N+2 that all run gluster-blockd of release TAG, for the
+# upgrade test; prints "<n> <addr>" per host
+upgrade_cluster() { # tag n
+	local tag=$1 n=$2 i h
+	build_old "$tag" >&2
+	for i in 0 1 2; do
+		h=$(hostn $((n + i)))
+		hostn_start $((n + i)) "$OUT/old/$tag/sbin/gluster-blockd" >&2
+		echo "$((n + i)) $h"
+	done
 }
 
 # hosts with older gluster-blockd, not in HOSTS: OLD_HOSTS="tag=addr ..."

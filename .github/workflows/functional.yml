@@ -39,16 +39,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      # gluster-blockd of the older releases of the mixed cluster, built from
-      # their tags once (setup.sh build_old)
+      # gluster-blockd and the cli of the older releases of the mixed cluster
+      # and of the upgrade test, built from their tags once (setup.sh build_old)
       - name: Cache the older releases
         uses: actions/cache@v4
         with:
           path: build/functional/old
-          key: gb-old-v0.5.33-v0.5.27-${{ hashFiles('tests/functional/Dockerfile') }}
+          key: gb-old-cli-v0.5.33-v0.5.27-${{ hashFiles('tests/functional/Dockerfile') }}
 
       # gluster-block-apid with ASan and UBSan, two minutes of fuzzing; a
-      # host with 0.5.33 and one with 0.5.27 (test_mixed.py)
+      # host with 0.5.33 and one with 0.5.27 (test_mixed.py); a rolling
+      # upgrade from the last two releases on running blocks (test_upgrade.py)
       - name: Run the functional tests
         env:
           GB_TEST_SANITIZE: "1"
@@ -72,4 +73,37 @@ jobs:
         with:
           name: functional
           path: build/functional/
+          if-no-files-found: warn
+
+  # the packages of the last two releases upgraded to those of this tree in
+  # systemd containers (Rocky 9 RPM, Debian 12 deb): gluster-block-target and
+  # tcmu-runner keep running, LIO is not touched (tests/upgrade/packages.sh)
+  packages:
+    name: Package upgrade
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cache the packages of the releases
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/upgrade/pkgs/*/v*
+          key: gb-upgrade-pkgs-v0.5.33-v0.5.27-${{ hashFiles('tests/functional/Dockerfile', 'tests/upgrade/Dockerfile.*') }}
+
+      - name: Upgrade the packages
+        run: tests/upgrade/packages.sh
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade
+          path: |
+            build/upgrade/*.log
+            build/upgrade/*.logs
+            build/upgrade/pkgs/*/*/build.log
           if-no-files-found: warn

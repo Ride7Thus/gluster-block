@@ -1,0 +1,7 @@
+#!/bin/sh
+# targetctl stand-in for the package upgrade test: logs every call.
+# gluster-block-target runs 'targetctl restore' when it starts and
+# 'targetctl clear' when it stops: after an upgrade there must be none.
+mkdir -p /var/log/gluster-block
+echo "$(date +%s.%N) $*" >> /var/log/gluster-block/targetctl-calls.log
+exit 0

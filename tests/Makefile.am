@@ -14,10 +14,16 @@ FUNCTIONAL = functional/Dockerfile functional/run.sh functional/inside.sh \
              functional/gbtest.py functional/test_api.py \
              functional/test_api_write.py functional/test_api_tls.py \
              functional/test_api_input.py functional/test_fuzz.py functional/lsan.supp \
-             functional/test_metrics.py functional/test_mixed.py
+             functional/test_metrics.py functional/test_mixed.py \
+             functional/test_upgrade.py
+
+UPGRADE = upgrade/packages.sh upgrade/check-upgrade.sh upgrade/Dockerfile.el9 \
+          upgrade/Dockerfile.deb12 upgrade/Dockerfile.deb12-build \
+          upgrade/stubs/tcmu-runner upgrade/stubs/targetctl \
+          upgrade/stubs/tcmu-runner.service upgrade/stubs/sys-kernel-config.mount
 
 EXTRA_DIST = compat/rpc-check.sh compat/rpc-check.py $(RPC_BASELINES) \
-             compat/json/daemon.schema.json compat/api-check.sh $(FUNCTIONAL) \
+             compat/json/daemon.schema.json compat/api-check.sh $(FUNCTIONAL) $(UPGRADE) \
              compat/monitoring-check.sh compat/monitoring/rules.test.yml
 
 DISTCLEANFILES = Makefile.in

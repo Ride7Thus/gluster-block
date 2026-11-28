@@ -1,0 +1,8 @@
+# Debian 12 with the build dependencies, to build the .deb packages of the
+# package upgrade test (packages.sh) from a release tag and from this tree.
+FROM debian:12
+
+RUN apt-get update -qq \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git rsync >/dev/null
+COPY extras/install_deps.sh /tmp/install_deps.sh
+RUN sh /tmp/install_deps.sh && rm -rf /var/lib/apt/lists/*
