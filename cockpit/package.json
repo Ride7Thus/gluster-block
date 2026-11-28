@@ -1,0 +1,38 @@
+{
+  "name": "cockpit-gluster-block",
+  "description": "Cockpit plugin of gluster-block: block devices on gluster volumes, hosts, prio paths, maintenance",
+  "private": true,
+  "license": "GPL-2.0-only OR LGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "pot": "node build.mjs --pot",
+    "dev": "node test/mock-apid/server.mjs --dev",
+    "lint": "eslint src test build.mjs",
+    "test": "node --test 'test/unit/*.test.mjs'",
+    "screenshots": "playwright test --config test/ui/playwright.config.mjs"
+  },
+  "dependencies": {
+    "@patternfly/patternfly": "5.4.2",
+    "@patternfly/react-core": "5.4.14",
+    "@patternfly/react-icons": "5.4.2",
+    "@patternfly/react-table": "5.4.16",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.65.1",
+    "ajv": "8.20.0",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "globals": "17.14.0",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,0 +1,8 @@
+[Unit]
+Description=tcmu-runner stand-in of the package upgrade test
+
+[Service]
+ExecStart=/usr/bin/tcmu-runner
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,302 @@
+{
+  "__comment": "gluster-block: metrics of gluster-blockd (GB_METRICS_FILE via node_exporter). See docs/monitoring.md. Checked by tests/compat/monitoring-check.sh.",
+  "uid": "gluster-block",
+  "title": "gluster-block",
+  "description": "gluster-blockd on every node: daemons, paths, maintenance, requests and long operations, block state per host",
+  "tags": ["gluster-block", "storage"],
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "links": [
+    {
+      "title": "tcmu-runner",
+      "type": "dashboards",
+      "tags": ["tcmu-runner"],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true,
+      "tooltip": "the I/O of the same blocks (label device = block)"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {},
+        "hide": 0
+      },
+      {
+        "name": "instance",
+        "label": "Host",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${datasource}"},
+        "query": {"query": "label_values(gluster_block_info, instance)", "refId": "instance"},
+        "definition": "label_values(gluster_block_info, instance)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {"text": "All", "value": "$__all"},
+        "sort": 1
+      },
+      {
+        "name": "volume",
+        "label": "Volume",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${datasource}"},
+        "query": {"query": "label_values(gluster_block_blocks, volume)", "refId": "volume"},
+        "definition": "label_values(gluster_block_blocks, volume)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {"text": "All", "value": "$__all"},
+        "sort": 1
+      },
+      {
+        "name": "block",
+        "label": "Block",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${datasource}"},
+        "query": {"query": "label_values(gluster_block_block_info{volume=~\"$volume\"}, block)", "refId": "block"},
+        "definition": "label_values(gluster_block_block_info{volume=~\"$volume\"}, block)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {"text": "All", "value": "$__all"},
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row", "title": "Cluster", "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0}, "panels": []
+    },
+    {
+      "type": "stat", "title": "gluster-blockd running",
+      "description": "Hosts whose gluster-blockd writes metrics",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 4, "w": 4, "x": 0, "y": 1},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "none", "graphMode": "none", "textMode": "value"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "count(gluster_block_info{instance=~\"$instance\"})"}]
+    },
+    {
+      "type": "stat", "title": "Hosts in maintenance",
+      "description": "Hosts not ACTIVE on a volume: ENTERING, MAINTENANCE or LEAVING",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 4, "w": 4, "x": 4, "y": 1},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none", "textMode": "value"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0,
+        "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}, {"color": "orange", "value": 1}]}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "count(gluster_block_host_maintenance{state!=\"NONE\", volume=~\"$volume\"} == 1) or vector(0)"}]
+    },
+    {
+      "type": "stat", "title": "Blocks without prio path",
+      "description": "No reporting host has the active/optimized path: initiators use non-optimized paths",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 4, "w": 4, "x": 8, "y": 1},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none", "textMode": "value"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0,
+        "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "count(sum by (volume, block) (gluster_block_block_prio{volume=~\"$volume\"}) == 0) or vector(0)"}]
+    },
+    {
+      "type": "stat", "title": "Blocks with failed hosts",
+      "description": "Blocks whose metadata has a host in a *FAIL state",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 4, "w": 4, "x": 12, "y": 1},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none", "textMode": "value"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0,
+        "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "count(max by (volume, block) (gluster_block_block_hosts_failed{volume=~\"$volume\"}) > 0) or vector(0)"}]
+    },
+    {
+      "type": "stat", "title": "Unreachable peers",
+      "description": "Other hosts whose gluster-blockd does not answer on port 24010",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 4, "w": 4, "x": 16, "y": 1},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none", "textMode": "value"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0,
+        "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "count(count by (peer) (gluster_block_peer_up{volume=~\"$volume\"} == 0)) or vector(0)"}]
+    },
+    {
+      "type": "stat", "title": "Operations running",
+      "description": "Long operations (create, resize, delete, rebalance, maintenance) in background",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 4, "w": 4, "x": 20, "y": 1},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "none", "graphMode": "area", "textMode": "value"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum(gluster_block_operations_running{instance=~\"$instance\"}) or vector(0)"}]
+    },
+    {
+      "type": "bargauge", "title": "Prio paths per host",
+      "description": "Active/optimized paths each host serves; rebalance levels them",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 5},
+      "options": {"orientation": "horizontal", "displayMode": "basic", "showUnfilled": true,
+        "reduceOptions": {"calcs": ["lastNotNull"]}, "valueMode": "text"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "min": 0, "color": {"mode": "fixed", "fixedColor": "#257de0"}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (instance) (gluster_block_prio_paths{instance=~\"$instance\", volume=~\"$volume\"})", "legendFormat": "{{instance}}"}]
+    },
+    {
+      "type": "state-timeline", "title": "Services",
+      "description": "tcmu-runner, gluster-block-target, glusterd and rpcbind on each host",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 5},
+      "options": {"showValue": "never", "mergeValues": true, "rowHeight": 0.8},
+      "fieldConfig": {"defaults": {
+        "mappings": [{"type": "value", "options": {"0": {"text": "down", "color": "red"}, "1": {"text": "up", "color": "green"}}}],
+        "color": {"mode": "thresholds"},
+        "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "gluster_block_service_up{instance=~\"$instance\"}", "legendFormat": "{{instance}} {{service}}"}]
+    },
+
+    {
+      "type": "row", "title": "Requests and operations", "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 13}, "panels": []
+    },
+    {
+      "type": "timeseries", "title": "Requests",
+      "description": "Handled requests per second; cli: from the local gluster-block or gluster-block-apid, remote: from other hosts",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 14},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (op, source) (rate(gluster_block_requests_total{instance=~\"$instance\"}[$__rate_interval]))", "legendFormat": "{{op}} {{source}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Failed requests",
+      "description": "Requests gluster-blockd answered with an error",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 14},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (instance, op) (rate(gluster_block_requests_total{instance=~\"$instance\", result=\"fail\"}[$__rate_interval]))", "legendFormat": "{{instance}} {{op}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Request time p95",
+      "description": "95th percentile of the time to answer; long operations: until they are accepted",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 14},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "s", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, op) (rate(gluster_block_request_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))", "legendFormat": "{{op}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Long operations finished",
+      "description": "Finished create, delete, modify-size, rebalance and maintenance operations",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 22},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 80}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (op, result) (increase(gluster_block_operations_total{instance=~\"$instance\"}[$__rate_interval]))", "legendFormat": "{{op}} {{result}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Long operation time p95",
+      "description": "95th percentile of the time long operations take",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 22},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "s", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, op) (rate(gluster_block_operation_duration_seconds_bucket{instance=~\"$instance\"}[1h])))", "legendFormat": "{{op}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Calls to other hosts",
+      "description": "Calls of gluster-blockd to the others per second; error: they refused, rpc_error, unreachable: they did not answer",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 22},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (peer, result) (rate(gluster_block_remote_calls_total{instance=~\"$instance\"}[$__rate_interval]))", "legendFormat": "{{peer}} {{result}}"}]
+    },
+    {
+      "type": "timeseries", "title": "targetcli time p95",
+      "description": "95th percentile of a targetcli run: the slowest part of configuring LIO",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 30},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "s", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, instance) (rate(gluster_block_targetcli_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))", "legendFormat": "{{instance}}"}]
+    },
+    {
+      "type": "timeseries", "title": "targetcli failures",
+      "description": "Failed targetcli runs per second",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 30},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (instance) (rate(gluster_block_targetcli_runs_total{instance=~\"$instance\", result=\"fail\"}[$__rate_interval]))", "legendFormat": "{{instance}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Metadata lock wait p95",
+      "description": "95th percentile of the wait for meta.lock of a volume: contention between the hosts",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 30},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "s", "custom": {"lineWidth": 2, "fillOpacity": 0}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, volume) (rate(gluster_block_meta_lock_wait_seconds_bucket{instance=~\"$instance\", volume=~\"$volume\"}[$__rate_interval])))", "legendFormat": "{{volume}}"}]
+    },
+
+    {
+      "type": "row", "title": "Blocks", "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 38}, "panels": []
+    },
+    {
+      "type": "table", "title": "Block state per host",
+      "description": "Each block on each host that exports it: prio path, TPG enabled, backstore loaded in tcmu-runner, initiators logged in, size",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 10, "w": 24, "x": 0, "y": 39},
+      "options": {"showHeader": true, "sortBy": [{"displayName": "block", "desc": false}]},
+      "fieldConfig": {"defaults": {"custom": {"align": "auto"}}, "overrides": [
+        {"matcher": {"id": "byName", "options": "prio"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "ano"}, "1": {"text": "prio", "color": "blue"}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+        {"matcher": {"id": "byName", "options": "tpg enabled"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "disabled", "color": "orange"}, "1": {"text": "enabled"}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+        {"matcher": {"id": "byName", "options": "loaded"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "not loaded", "color": "red"}, "1": {"text": "loaded"}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+        {"matcher": {"id": "byName", "options": "size"}, "properties": [{"id": "unit", "value": "bytes"}]}
+      ]},
+      "targets": [
+        {"refId": "A", "expr": "gluster_block_block_prio{instance=~\"$instance\", volume=~\"$volume\", block=~\"$block\"}", "format": "table", "instant": true},
+        {"refId": "B", "expr": "gluster_block_block_tpg_enabled{instance=~\"$instance\", volume=~\"$volume\", block=~\"$block\"}", "format": "table", "instant": true},
+        {"refId": "C", "expr": "gluster_block_block_loaded{instance=~\"$instance\", volume=~\"$volume\", block=~\"$block\"}", "format": "table", "instant": true},
+        {"refId": "D", "expr": "gluster_block_block_sessions{instance=~\"$instance\", volume=~\"$volume\", block=~\"$block\"}", "format": "table", "instant": true},
+        {"refId": "E", "expr": "gluster_block_block_size_bytes{instance=~\"$instance\", volume=~\"$volume\", block=~\"$block\"}", "format": "table", "instant": true}
+      ],
+      "transformations": [
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {
+          "excludeByName": {"Time": true, "__name__": true, "job": true},
+          "indexByName": {"volume": 0, "block": 1, "instance": 2, "Value #A": 3, "Value #B": 4, "Value #C": 5, "Value #D": 6, "Value #E": 7},
+          "renameByName": {"instance": "host", "Value #A": "prio", "Value #B": "tpg enabled", "Value #C": "loaded", "Value #D": "initiators", "Value #E": "size"}
+        }}
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Initiators logged in",
+      "description": "Sessions to each block through each host",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 49},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "min": 0, "custom": {"lineWidth": 2, "fillOpacity": 0, "lineInterpolation": "stepAfter"}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "gluster_block_block_sessions{instance=~\"$instance\", volume=~\"$volume\", block=~\"$block\"}", "legendFormat": "{{block}} via {{instance}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Metadata errors",
+      "description": "Failures on the metadata of a volume (lock, write, read)",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 49},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 80}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (instance, volume, op) (increase(gluster_block_meta_errors_total{instance=~\"$instance\", volume=~\"$volume\"}[$__rate_interval]))", "legendFormat": "{{instance}} {{volume}} {{op}}"}]
+    }
+  ]
+}

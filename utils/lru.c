@@ -111,6 +111,7 @@ releaseColdEntry(void)
     glfs_fini(tmp->glfs);
     GB_FREE(tmp);
     lruCount--;
+    gbMetricsCache("evict");
 
     break;
   }

@@ -1,0 +1,52 @@
+name: Cockpit plugin
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+# everything with node runs in containers (cockpit/run.sh)
+jobs:
+  plugin:
+    name: Lint, unit tests, RPM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # the package version counts the commits
+          fetch-depth: 0
+
+      - name: Lint and unit tests (mock against docs/api/openapi.yaml, translations)
+        run: make -C cockpit check
+
+      - name: RPM
+        run: make -C cockpit rpm
+
+      - name: Upload the RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: cockpit-gluster-block-rpm
+          path: build/cockpit/rpms/*.rpm
+          if-no-files-found: error
+
+  # every page in every scenario of the mock apid, for the review of a pull
+  # request without running anything; fails on JavaScript errors
+  screenshots:
+    name: UI screenshots
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Pages and screenshots (Playwright)
+        run: make -C cockpit screenshots
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cockpit-screenshots
+          path: cockpit/test-results/
+          if-no-files-found: warn

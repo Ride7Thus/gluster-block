@@ -1,0 +1,10 @@
+# configfs of the package upgrade test: a tmpfs, never the LIO of the host
+# kernel (the container is privileged)
+[Unit]
+Description=Fake configfs of the package upgrade test
+DefaultDependencies=no
+
+[Mount]
+What=tmpfs
+Where=/sys/kernel/config
+Type=tmpfs

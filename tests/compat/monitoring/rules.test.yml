@@ -1,0 +1,88 @@
+# Copyright (c) 2026 gluster-block contributors
+# This file is part of gluster-block, licensed GPL-2.0-only OR LGPL-3.0-or-later.
+#
+# promtool test rules: the alerts of extras/monitoring/gluster-block.rules.yml
+# whose expressions are not plain comparisons. Run by monitoring-check.sh.
+
+rule_files:
+  - ../../../extras/monitoring/gluster-block.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # the file of node2 disappears at 10m: its daemon stopped (the last sample
+  # is seen for the 5m lookback, then 2m pending)
+  - interval: 1m
+    input_series:
+      - series: 'gluster_block_info{instance="node1",version="0.5.34"}'
+        values: '1x30'
+      - series: 'gluster_block_info{instance="node2",version="0.5.34"}'
+        values: '1x9 _x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GlusterBlockDaemonDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GlusterBlockDaemonDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node2
+              version: "0.5.34"
+            exp_annotations:
+              summary: "gluster-blockd on node2 stopped"
+              description: >-
+                Its metrics file is gone. Block devices keep working (the daemon is
+                not in the I/O path), but nothing can be created, changed or failed
+                over through this host: systemctl status gluster-blockd
+
+  # b1 has its prio path on node1; b2 had it on node2, which stopped reporting
+  - interval: 1m
+    input_series:
+      - series: 'gluster_block_block_prio{instance="node1",volume="v",block="b1"}'
+        values: '1x20'
+      - series: 'gluster_block_block_prio{instance="node2",volume="v",block="b1"}'
+        values: '0x20'
+      - series: 'gluster_block_block_prio{instance="node1",volume="v",block="b2"}'
+        values: '0x20'
+      - series: 'gluster_block_block_prio{instance="node2",volume="v",block="b2"}'
+        values: '1x4 _x16'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GlusterBlockNoPrioPath
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              volume: v
+              block: b2
+            exp_annotations:
+              summary: "block v/b2 has no prio path"
+              description: >-
+                No host that reports has its active/optimized path: initiators use
+                non-optimized paths. gluster-block hosts v rebalance
+
+  # a disabled TPG is a problem only outside maintenance
+  - interval: 1m
+    input_series:
+      - series: 'gluster_block_block_tpg_enabled{instance="node1",volume="v",block="b1"}'
+        values: '0x10'
+      - series: 'gluster_block_host_maintenance{instance="node1",volume="v",state="MAINTENANCE"}'
+        values: '1x10'
+      - series: 'gluster_block_block_tpg_enabled{instance="node2",volume="v",block="b1"}'
+        values: '0x10'
+      - series: 'gluster_block_host_maintenance{instance="node2",volume="v",state="NONE"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GlusterBlockTpgDisabled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: node2
+              volume: v
+              block: b1
+            exp_annotations:
+              summary: "path of v/b1 on node2 is disabled"
+              description: >-
+                The TPG of this host is disabled although the host is not in
+                maintenance: the block has one path less.

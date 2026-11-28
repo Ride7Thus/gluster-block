@@ -1,0 +1,119 @@
+name: Functional tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  # API v1 changes only compatibly: docs/api/openapi.yaml against the last
+  # release and, for a pull request, against its base branch
+  api-compat:
+    name: API contract
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Against the last release
+        run: tests/compat/api-check.sh
+
+      - name: Against the base branch
+        if: github.event_name == 'pull_request'
+        run: tests/compat/api-check.sh "origin/${{ github.base_ref }}"
+
+  # gluster-blockd, gluster-block-apid and the cli on a test cluster in a
+  # privileged container: glusterd, three hosts in network namespaces, no
+  # LIO (tests/functional/setup.sh); the API responses are checked against
+  # docs/api/openapi.yaml, the daemon answers against
+  # tests/compat/json/daemon.schema.json
+  functional:
+    name: Test cluster
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # the last two releases before this tree (those of the upgrade tests)
+      - name: Release tags
+        id: tags
+        run: echo "tags=$(git tag --list 'v*' --no-contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -2 | xargs | tr ' ' -)" >> "$GITHUB_OUTPUT"
+
+      # gluster-blockd and the cli of the older releases of the mixed cluster
+      # and of the upgrade test, built from their tags once (setup.sh build_old)
+      - name: Cache the older releases
+        uses: actions/cache@v4
+        with:
+          path: build/functional/old
+          key: gb-old-cli-${{ steps.tags.outputs.tags }}-${{ hashFiles('tests/functional/Dockerfile') }}
+          restore-keys: gb-old-cli-
+
+      # gluster-block-apid with ASan and UBSan, two minutes of fuzzing; a
+      # host with 0.5.33 and one with 0.5.27 (test_mixed.py); a rolling
+      # upgrade from the last two releases on running blocks (test_upgrade.py)
+      - name: Run the functional tests
+        env:
+          GB_TEST_SANITIZE: "1"
+          GB_FUZZ_SEC: "120"
+          GB_TEST_OLD: "v0.5.33 v0.5.27"
+        run: tests/functional/run.sh
+
+      # alerts, dashboard, and the metrics files the daemons of the test wrote
+      - name: Monitoring files and metrics
+        run: tests/compat/monitoring-check.sh build/functional/metrics/*.prom
+
+      # the plugin against what this gluster-block-apid really answers
+      - name: Unit tests of the Cockpit plugin on the fixtures
+        env:
+          GB_FIXTURES: /src/build/functional/fixtures
+        run: cockpit/run.sh npm test
+
+      - name: Upload logs and fixtures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: functional
+          path: build/functional/
+          if-no-files-found: warn
+
+  # the packages of the last two releases upgraded to those of this tree in
+  # systemd containers (Rocky 9 RPM, Debian 12 deb): gluster-block-target and
+  # tcmu-runner keep running, LIO is not touched (tests/upgrade/packages.sh)
+  packages:
+    name: Package upgrade
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Release tags
+        id: tags
+        run: echo "tags=$(git tag --list 'v*' --no-contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -2 | xargs | tr ' ' -)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the packages of the releases
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/upgrade/pkgs/*/v*
+          key: gb-upgrade-pkgs-${{ steps.tags.outputs.tags }}-${{ hashFiles('tests/functional/Dockerfile', 'tests/upgrade/Dockerfile.*') }}
+
+      - name: Upgrade the packages
+        run: tests/upgrade/packages.sh
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade
+          path: |
+            build/upgrade/*.log
+            build/upgrade/*.logs
+            build/upgrade/pkgs/*/*/build.log
+          if-no-files-found: warn

@@ -1,0 +1,12 @@
+#!/bin/sh
+# tcmu-runner stand-in for the package upgrade test: answers the version
+# gluster-blockd asks, otherwise runs until it is stopped as a process
+# named tcmu-runner (a copy of sleep: 'pgrep -x tcmu-runner' finds it, as
+# gluster-blockd and the stop of gluster-block-target look for it). The
+# upgrade test checks that its unit was not restarted.
+if [ "$1" = "--version" ]; then
+	echo "tcmu-runner 1.6.2"
+	exit 0
+fi
+echo "$(date +%s.%N) start $$" >> /var/log/gluster-block/tcmu-runner-stub.log
+exec /usr/local/libexec/stub/tcmu-runner infinity

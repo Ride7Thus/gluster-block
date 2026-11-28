@@ -1,0 +1,1063 @@
+openapi: 3.0.3
+info:
+  title: gluster-block API
+  version: "1.3"
+  description: |
+    HTTP API of gluster-block, served by gluster-block-apid on every gluster
+    node. It is a bridge to the local gluster-blockd, which coordinates the
+    other hosts of a block: any node can be asked.
+
+    Transports:
+    - the unix socket /run/gluster-block/api.sock (root only, every client
+      is an admin), used by the Cockpit plugin;
+    - TCP with TLS when GB_API_LISTEN is set: the client shows a certificate
+      signed by GB_API_TLS_CA (mutual TLS) or a bearer token; the tokens
+      file gives them the role read (GET only) or admin. Without them only
+      GET /healthz answers, everything else is 401.
+
+    Long operations (create, delete, resize, rebalance, maintenance) answer
+    202 with the operation and its Location; poll it until its state is no
+    longer running. Only one long operation runs on a volume at a time,
+    others get 423 volume_busy meanwhile. What gluster-blockd refuses on
+    purpose (a host in maintenance, a block that would lose its last working
+    path, tcmu-runner stopped) answers 409 refused with the reason, since
+    1.2 (423 before). A change that needs a
+    confirmation (a thin block on a dispersed volume, a forced maintenance)
+    answers 409 confirm_required with what it would do; send it again with
+    "confirm": true.
+
+    Compatibility: v1 only changes compatibly. Clients must ignore fields
+    they do not know; new fields, endpoints and enum values may be added.
+    Removing or renaming a field or changing its type needs /api/v2. CI
+    compares this file with the one of the last release (oasdiff).
+
+    What the hosts of a volume support is in `features` of
+    `GET /api/v1/version?volume=<name>`: a client offers an action only when
+    its feature is listed.
+  license:
+    name: GPL-2.0-only OR LGPL-3.0-or-later
+
+servers:
+  - url: http://localhost
+    description: unix socket /run/gluster-block/api.sock
+  - url: https://{host}:{port}
+    description: TLS listener (GB_API_LISTEN)
+    variables:
+      host: {default: localhost}
+      port: {default: "8443"}
+
+security:
+  - {}
+  - bearerAuth: []
+
+paths:
+  /api/v1:
+    get:
+      summary: API version
+      operationId: getIndex
+      responses:
+        "200":
+          description: versions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Index"}
+
+  /healthz:
+    get:
+      summary: gluster-block-apid and gluster-blockd answer and are compatible
+      operationId: getHealth
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/healthz:
+    get:
+      summary: same as /healthz
+      operationId: getHealthV1
+      responses:
+        "200":
+          description: healthy
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/version:
+    get:
+      summary: versions, capabilities and the features a client may offer
+      operationId: getVersion
+      parameters:
+        - name: volume
+          in: query
+          description: |
+            also ask every host that exports blocks of this volume; features
+            are then those all hosts that answer support
+          schema: {$ref: "#/components/schemas/VolumeName"}
+      responses:
+        "200":
+          description: versions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Version"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes:
+    get:
+      summary: gluster volumes of the cluster
+      operationId: listVolumes
+      parameters:
+        - $ref: "#/components/parameters/Refresh"
+      responses:
+        "200":
+          description: volumes
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VolumeList"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+    get:
+      summary: one gluster volume
+      operationId: getVolume
+      parameters:
+        - $ref: "#/components/parameters/Refresh"
+      responses:
+        "200":
+          description: the volume
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Volume"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/blocks:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+    get:
+      summary: block devices of a block hosting volume
+      operationId: listBlocks
+      parameters:
+        - name: detail
+          in: query
+          description: every block with all its details (one daemon call per block)
+          schema: {type: boolean}
+      responses:
+        "200":
+          description: blocks
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BlockList"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      summary: create a block device (in background)
+      description: |
+        The first block makes a started gluster volume a block hosting one.
+        The same request for a block that exists with the same size and
+        hosts answers 200 with the block (idempotent); with others 409
+        already_exists.
+      operationId: createBlock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BlockCreate"}
+      responses:
+        "200":
+          description: the block exists as asked
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Block"}
+        "202": {$ref: "#/components/responses/Accepted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "423": {$ref: "#/components/responses/Busy"}
+        "502": {$ref: "#/components/responses/HostUnreachable"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        "507": {$ref: "#/components/responses/InsufficientStorage"}
+
+  /api/v1/volumes/{volume}/blocks/{block}:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+      - $ref: "#/components/parameters/Block"
+    patch:
+      summary: change one thing of a block
+      description: |
+        One change per request: size_bytes (in background, 202; shrinking
+        needs force), auth (200 with the block) or prio_path (moves the
+        active/optimized path, 200 with the block; force skips hosts that do
+        not answer).
+      operationId: changeBlock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BlockPatch"}
+      responses:
+        "200":
+          description: changed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Block"}
+        "202": {$ref: "#/components/responses/Accepted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "423": {$ref: "#/components/responses/Busy"}
+        "502": {$ref: "#/components/responses/HostUnreachable"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        "507": {$ref: "#/components/responses/InsufficientStorage"}
+    delete:
+      summary: delete a block device (in background)
+      description: A block that does not exist answers 204 (idempotent).
+      operationId: deleteBlock
+      parameters:
+        - name: unlink_storage
+          in: query
+          description: also remove the backing file [default true]
+          schema: {type: boolean}
+        - name: force
+          in: query
+          description: delete even when hosts do not answer
+          schema: {type: boolean}
+      responses:
+        "202": {$ref: "#/components/responses/Accepted"}
+        "204": {description: there is no such block}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "423": {$ref: "#/components/responses/Busy"}
+        "502": {$ref: "#/components/responses/HostUnreachable"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    get:
+      summary: one block device
+      operationId: getBlock
+      parameters:
+        - name: show_password
+          in: query
+          description: include the CHAP password
+          schema: {type: boolean}
+      responses:
+        "200":
+          description: the block
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Block"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/rebalance:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+    post:
+      summary: spread the prio paths of the volume over its hosts
+      description: |
+        Moves prio paths off hosts that do not answer first, then levels
+        them; hosts in maintenance are left out. dry_run answers 200 with the
+        plan, otherwise it runs in background (202); when nothing has to
+        move it is done at once (200, the plan with dry_run false).
+      operationId: rebalance
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RebalanceRequest"}
+      responses:
+        "200":
+          description: the plan of a dry run, or nothing had to move
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RebalancePlan"}
+        "202": {$ref: "#/components/responses/Accepted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "423": {$ref: "#/components/responses/Busy"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/hosts/{host}/maintenance:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+      - $ref: "#/components/parameters/Host"
+    post:
+      summary: take a host of the volume out of service, or bring it back
+      description: |
+        start: refused (409) when a block would lose its last working path
+        or the host does not answer, unless force; force first answers 409
+        confirm_required with what it skips. stop: rebalance spreads the prio
+        paths again. Both run in background (202).
+      operationId: maintenance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MaintenanceRequest"}
+      responses:
+        "202": {$ref: "#/components/responses/Accepted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "423": {$ref: "#/components/responses/Busy"}
+        "502": {$ref: "#/components/responses/HostUnreachable"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/hosts:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+    get:
+      summary: state of the hosts that export blocks of the volume
+      operationId: listHosts
+      responses:
+        "200":
+          description: hosts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostList"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/hosts/{host}:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+      - $ref: "#/components/parameters/Host"
+    get:
+      summary: one host and the state of each block of the volume on it
+      operationId: getHost
+      responses:
+        "200":
+          description: the host
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostDetail"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/hosts/{host}/metrics:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+      - $ref: "#/components/parameters/Host"
+    get:
+      summary: the metrics of a host for the blocks of the volume (since 1.3)
+      description: |
+        The metrics files of the host as node_exporter would publish them:
+        tcmu-runner ('metrics_file' of /etc/tcmu/tcmu.conf), gluster-blockd
+        (GB_METRICS_FILE) and LIO (lio.prom of lio-stats.sh next to the
+        tcmu-runner file), parsed. Only the samples of the blocks of the
+        volume (labels device, block, target) and of the host itself. A
+        host with an older gluster-blockd answers daemon old-version and no
+        samples; one that does not answer, unreachable. Feature
+        host_metrics.
+      operationId: getHostMetrics
+      responses:
+        "200":
+          description: the metrics
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostMetrics"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/operations:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+    get:
+      summary: the running or the last long operation of the volume
+      description: |
+        Only one long operation (create, resize, rebalance, maintenance) runs
+        on a volume at a time; others are refused with 423 meanwhile.
+      operationId: listOperations
+      responses:
+        "200":
+          description: operations
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OperationList"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/volumes/{volume}/operations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Volume"
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: one long operation, poll it until state is not running
+      description: Results are kept for a day.
+      operationId: getOperation
+      responses:
+        "200":
+          description: the operation
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OperationDetail"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        TLS listener only: a token made with 'gluster-block-apid --new-token'
+        and listed in the tokens file. A client certificate signed by
+        GB_API_TLS_CA whose common name is listed there works as well
+        (mutual TLS, not expressible in OpenAPI 3.0).
+
+  parameters:
+    Volume:
+      name: volume
+      in: path
+      required: true
+      schema: {$ref: "#/components/schemas/VolumeName"}
+    Block:
+      name: block
+      in: path
+      required: true
+      schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,254}$"}
+    Host:
+      name: host
+      in: path
+      required: true
+      description: the host as written in the metadata of the blocks
+      schema: {type: string, pattern: "^[A-Za-z0-9_.:-]{1,254}$"}
+    Refresh:
+      name: refresh
+      in: query
+      description: read the volumes again instead of the list cached for 15 s
+      schema: {type: boolean}
+
+  responses:
+    BadRequest:
+      description: invalid name or argument (invalid_request)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: |
+        not_found, volume_not_found, not_block_hosting, block_not_found,
+        host_not_found, operation_not_found
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Conflict:
+      description: |
+        volume_not_ready (the volume is not started or not reachable),
+        already_exists, confirm_required (send again with "confirm": true),
+        force_required (shrinking a block), refused (the daemon refuses, the
+        message says why: a host in maintenance, a block would lose its last
+        working path, tcmu-runner stopped; force may skip it), not_supported
+        (a host of the block runs a gluster-blockd without the capability,
+        nothing was changed; since 1.3, 500 operation_failed before)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Accepted:
+      description: a long operation runs, poll the Location
+      headers:
+        Location:
+          description: /api/v1/volumes/{volume}/operations/{id}
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/OperationAccepted"}
+    Unauthorized:
+      description: TLS listener without a known certificate or token (unauthorized)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: the client has the role read (forbidden)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Busy:
+      description: another long operation runs on the volume (volume_busy)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    InsufficientStorage:
+      description: the volume has not enough free space (no_space)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    HostUnreachable:
+      description: a host of the block does not answer (host_unreachable)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unavailable:
+      description: |
+        daemon_unavailable (gluster-blockd does not answer) or
+        daemon_incompatible (gluster-blockd is older than gluster-block-apid,
+        it was upgraded but not restarted)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+
+  schemas:
+    VolumeName:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{1,254}$"
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: |
+                unauthorized, forbidden,
+                not_found, method_not_allowed, invalid_request,
+                volume_not_found, not_block_hosting, volume_not_ready,
+                block_not_found, host_not_found, operation_not_found,
+                already_exists, confirm_required, force_required, refused,
+                not_supported, volume_busy,
+                not_permitted, no_space, host_unreachable, operation_failed,
+                daemon_unavailable, daemon_incompatible, daemon_timeout,
+                daemon_error
+            message: {type: string}
+            errno: {type: integer, description: errno of gluster-blockd}
+
+    Index:
+      type: object
+      required: [api_version, apid_version]
+      properties:
+        api_version: {type: string, example: "1.0"}
+        apid_version: {type: string}
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [ok]}
+
+    Version:
+      type: object
+      required: [api_version, apid_version, daemon, features]
+      properties:
+        api_version: {type: string, example: "1.0"}
+        apid_version: {type: string}
+        daemon:
+          type: object
+          required: [version, cli_rpc_rev, capabilities]
+          properties:
+            version: {type: string, nullable: true}
+            cli_rpc_rev: {type: integer, nullable: true}
+            capabilities:
+              type: array
+              items: {type: string}
+        volume:
+          type: object
+          required: [name, hosts, capabilities]
+          properties:
+            name: {type: string}
+            hosts:
+              type: array
+              items:
+                type: object
+                required: [host, daemon, version, capabilities, error]
+                properties:
+                  host: {type: string}
+                  daemon:
+                    type: string
+                    nullable: true
+                    description: up, unreachable, old-version, error, unknown
+                  version: {type: string, nullable: true}
+                  capabilities:
+                    type: array
+                    items: {type: string}
+                  error: {type: string, nullable: true}
+            capabilities:
+              type: array
+              description: those of this daemon and all hosts that answer
+              items: {type: string}
+        features:
+          type: array
+          description: |
+            what a client may offer: volumes, block_create, block_delete,
+            async_delete, block_resize, block_auth, prio_path, rebalance,
+            host_maintenance
+          items: {type: string}
+
+    Brick:
+      type: object
+      required: [host, path, arbiter]
+      properties:
+        host: {type: string, nullable: true}
+        path: {type: string, nullable: true}
+        arbiter: {type: boolean}
+
+    Volume:
+      type: object
+      required: [name, type, status, brick_count, bricks, block_hosting, blocks,
+                 size_bytes, used_bytes, free_bytes, error]
+      properties:
+        name: {type: string}
+        type:
+          type: string
+          nullable: true
+          description: gluster volume type, lower case (replicate, disperse, distribute, ...)
+        status:
+          type: string
+          nullable: true
+          description: started, stopped, created
+        brick_count:
+          type: string
+          nullable: true
+          description: as gluster shows it, "1 x 3 = 3", "1 x (2 + 1) = 3"
+        bricks:
+          type: array
+          items: {$ref: "#/components/schemas/Brick"}
+        block_hosting:
+          type: boolean
+          nullable: true
+          description: the volume has block devices, null when it is not started or not reachable
+        blocks:
+          type: integer
+          nullable: true
+          description: number of block devices when it hosts blocks
+        size_bytes:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            space of the volume as clients see it (statvfs; a dispersed
+            volume without its redundancy), null when it is not started or
+            not reachable
+        used_bytes: {type: integer, format: int64, nullable: true}
+        free_bytes:
+          type: integer
+          format: int64
+          nullable: true
+          description: what new blocks and growing ones may still take
+        error: {type: string, nullable: true}
+
+    VolumeList:
+      type: object
+      required: [volumes]
+      properties:
+        volumes:
+          type: array
+          items: {$ref: "#/components/schemas/Volume"}
+
+    BlockHost:
+      type: object
+      required: [host, state, exported]
+      properties:
+        host: {type: string, nullable: true}
+        state:
+          type: string
+          nullable: true
+          description: state of the host in the metadata (CONFIGSUCCESS, CONFIGFAIL, ...)
+        exported: {type: boolean}
+
+    Block:
+      type: object
+      required: [name, volume, gbid, iqn, size_bytes, ha, prio_path, hosts,
+                 exported_on, failed_on, resize_failed_on, portals,
+                 io_timeout_sec, ring_buffer_mb, block_size, prealloc,
+                 create_state, auth]
+      properties:
+        name: {type: string, nullable: true}
+        volume: {type: string, nullable: true}
+        gbid: {type: string, nullable: true}
+        iqn: {type: string, nullable: true}
+        size_bytes: {type: integer, format: int64, nullable: true}
+        ha: {type: integer, nullable: true}
+        prio_path:
+          type: string
+          nullable: true
+          description: host of the active/optimized path
+        hosts:
+          type: array
+          items: {$ref: "#/components/schemas/BlockHost"}
+        exported_on:
+          type: array
+          items: {type: string}
+        failed_on:
+          type: array
+          items: {type: string}
+        resize_failed_on:
+          type: array
+          items:
+            type: object
+            required: [host, size]
+            properties:
+              host: {type: string}
+              size: {type: string, nullable: true}
+        portals:
+          type: array
+          items: {type: string}
+        io_timeout_sec: {type: integer, nullable: true}
+        ring_buffer_mb: {type: integer, nullable: true}
+        block_size: {type: integer, nullable: true}
+        prealloc: {type: string, nullable: true, enum: [full, "no", null]}
+        create_state: {type: string, nullable: true, enum: [in_progress, done, failed, null]}
+        auth:
+          type: object
+          required: [enabled, username]
+          properties:
+            enabled: {type: boolean}
+            username: {type: string, nullable: true}
+            password:
+              type: string
+              nullable: true
+              description: only with show_password
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+
+    ErrorBody:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        errno: {type: integer}
+
+    BlockList:
+      type: object
+      required: [volume, blocks]
+      properties:
+        volume: {type: string}
+        blocks:
+          type: array
+          description: |
+            names only, or every Block with detail; a block that can not be
+            read has its name and an error
+          items:
+            type: object
+            required: [name]
+            additionalProperties: true
+            properties:
+              name: {type: string}
+
+    Host:
+      type: object
+      required: [host, daemon, version, tcmu_runner, target_service,
+                 maintenance, blocks, loaded, tpg_enabled, prio_paths, problems]
+      properties:
+        host: {type: string, nullable: true}
+        daemon:
+          type: string
+          nullable: true
+          description: up, unreachable, old-version, error, unknown
+        version: {type: string, nullable: true}
+        tcmu_runner: {type: string, nullable: true, description: "running, stopped"}
+        target_service: {type: string, nullable: true, description: "active, inactive, unknown"}
+        maintenance:
+          type: string
+          nullable: true
+          description: active, entering, maintenance, leaving
+        blocks: {type: integer, nullable: true}
+        loaded: {type: integer, nullable: true}
+        tpg_enabled: {type: integer, nullable: true}
+        prio_paths: {type: integer, nullable: true}
+        problems:
+          type: array
+          items: {type: string}
+
+    HostBlockState:
+      type: object
+      required: [name, gbid, meta_state, prio, reported, backstore_loaded, tpg,
+                 tpg_enabled, alua, scsi_cmds, read_mb, write_mb, sessions, problem]
+      properties:
+        name: {type: string, nullable: true}
+        gbid: {type: string, nullable: true}
+        meta_state: {type: string, nullable: true}
+        prio: {type: boolean, description: the metadata names the host the prio path}
+        reported: {type: boolean, description: the host answered for this block}
+        backstore_loaded: {type: boolean, nullable: true}
+        tpg: {type: integer, nullable: true}
+        tpg_enabled: {type: boolean, nullable: true}
+        alua:
+          type: string
+          nullable: true
+          description: ALUA group of the LUN on the host, ao (prio path) or ano
+        scsi_cmds: {type: integer, format: int64, nullable: true}
+        read_mb: {type: integer, format: int64, nullable: true}
+        write_mb: {type: integer, format: int64, nullable: true}
+        sessions:
+          type: array
+          items: {type: string}
+        problem: {type: string, nullable: true}
+
+    HostMetrics:
+      type: object
+      required: [volume, host, daemon, error, sources, types, samples]
+      properties:
+        volume: {type: string}
+        host: {type: string, nullable: true}
+        daemon:
+          type: string
+          nullable: true
+          description: up, unreachable, old-version (no metrics yet), error
+        error: {type: string, nullable: true}
+        sources:
+          type: array
+          items:
+            type: object
+            required: [name, state, age_sec, path]
+            properties:
+              name:
+                type: string
+                nullable: true
+                description: tcmu-runner, gluster-blockd, lio
+              state:
+                type: string
+                nullable: true
+                description: |
+                  ok, off (not configured), absent (configured, no file yet),
+                  unreadable
+              age_sec:
+                type: integer
+                format: int64
+                nullable: true
+                description: seconds since the file was written
+              path: {type: string, nullable: true}
+        types:
+          type: object
+          description: family -> counter, gauge, histogram (from the TYPE lines)
+          additionalProperties: {type: string}
+        samples:
+          type: array
+          items:
+            type: object
+            required: [name, labels, value]
+            properties:
+              name: {type: string, nullable: true}
+              labels:
+                type: object
+                additionalProperties: {type: string}
+              value:
+                type: number
+                nullable: true
+                description: null for NaN and infinities
+
+    HostDetail:
+      allOf:
+        - $ref: "#/components/schemas/Host"
+        - type: object
+          required: [volume, block_states]
+          properties:
+            volume: {type: string}
+            block_states:
+              type: array
+              items: {$ref: "#/components/schemas/HostBlockState"}
+
+    HostList:
+      type: object
+      required: [volume, healthy, hosts]
+      properties:
+        volume: {type: string}
+        healthy: {type: boolean}
+        hosts:
+          type: array
+          items: {$ref: "#/components/schemas/Host"}
+
+    OperationStep:
+      type: object
+      required: [name, done, total, percent, remaining_sec]
+      properties:
+        name: {type: string, nullable: true}
+        done: {type: integer, format: int64, nullable: true}
+        total: {type: integer, format: int64, nullable: true}
+        percent: {type: integer, nullable: true}
+        remaining_sec: {type: integer, nullable: true}
+
+    Operation:
+      type: object
+      required: [id, volume, state]
+      properties:
+        id: {type: string, nullable: true}
+        volume: {type: string, nullable: true}
+        operation:
+          type: string
+          nullable: true
+          description: create, modify-size, rebalance, maintenance-start, maintenance-stop
+        block: {type: string, nullable: true}
+        gbid: {type: string, nullable: true}
+        node: {type: string, nullable: true, description: the node that runs it}
+        state:
+          type: string
+          nullable: true
+          enum: [running, succeeded, failed, interrupted, null]
+        phase: {type: string, nullable: true}
+        size_bytes: {type: integer, format: int64, nullable: true}
+        allocated: {type: string, nullable: true}
+        step:
+          allOf:
+            - $ref: "#/components/schemas/OperationStep"
+          nullable: true
+        started_at: {type: integer, format: int64, nullable: true, description: unix time}
+        updated_at: {type: integer, format: int64, nullable: true}
+        finished_at: {type: integer, format: int64, nullable: true}
+        error:
+          type: object
+          nullable: true
+          required: [errno, message]
+          properties:
+            errno: {type: integer}
+            message: {type: string, nullable: true}
+
+    OperationDetail:
+      allOf:
+        - $ref: "#/components/schemas/Operation"
+        - type: object
+          required: [result]
+          properties:
+            result:
+              type: object
+              nullable: true
+              description: |
+                what the operation returned when it succeeded, keys in
+                snake_case; its content depends on the operation
+              additionalProperties: true
+
+    OperationAccepted:
+      type: object
+      required: [id, volume, operation, block, state, error, result]
+      properties:
+        id: {type: string, nullable: true}
+        volume: {type: string}
+        operation: {type: string, nullable: true}
+        block: {type: string, nullable: true}
+        state: {type: string, enum: [running]}
+        error: {type: object, nullable: true}
+        result: {type: object, nullable: true}
+
+    BlockCreate:
+      type: object
+      required: [name, size_bytes, hosts]
+      additionalProperties: false
+      properties:
+        name: {type: string, pattern: "^[A-Za-z0-9_-]{1,254}$"}
+        size_bytes: {type: integer, format: int64, minimum: 1}
+        hosts:
+          type: array
+          minItems: 1
+          description: IP addresses of the hosts that export the block (no host names)
+          items: {type: string}
+        ha:
+          type: integer
+          description: must be the number of hosts [default that number]
+        auth: {type: boolean, description: "CHAP [default false]"}
+        prealloc:
+          type: string
+          enum: [full, "no"]
+          description: |
+            [default full]; "no" on a dispersed volume needs confirm
+        zerofill: {type: boolean, description: "needs prealloc full [default false]"}
+        ring_buffer_mb: {type: integer, minimum: 1, maximum: 1024}
+        block_size: {type: integer, description: multiple of 512}
+        io_timeout_sec: {type: integer, minimum: 1, maximum: 3600}
+        storage: {type: string, description: an existing file in /block-store to use}
+        confirm: {type: boolean, description: go on after a 409 confirm_required}
+
+    BlockPatch:
+      type: object
+      additionalProperties: false
+      description: exactly one of size_bytes, auth, prio_path
+      properties:
+        size_bytes: {type: integer, format: int64, minimum: 1}
+        auth:
+          type: object
+          required: [enabled]
+          additionalProperties: false
+          properties:
+            enabled: {type: boolean}
+        prio_path: {type: string, description: IP address of a host of the block}
+        force:
+          type: boolean
+          description: size_bytes may shrink, prio_path skips hosts that do not answer
+
+    RebalanceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        dry_run: {type: boolean}
+
+    RebalancePlan:
+      type: object
+      required: [volume, dry_run, moves, prio_paths]
+      properties:
+        volume: {type: string}
+        dry_run: {type: boolean}
+        moves:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              name: {type: string}
+              from: {type: string}
+              to: {type: string}
+        prio_paths:
+          type: object
+          description: prio paths per host after the moves
+          additionalProperties: {type: integer}
+
+    MaintenanceRequest:
+      type: object
+      required: [action]
+      additionalProperties: false
+      properties:
+        action: {type: string, enum: [start, stop]}
+        force:
+          type: boolean
+          description: start skips the checks and the wait for idle I/O, stop the tcmu-runner check
+        rebalance: {type: boolean, description: stop only, spread the prio paths again}
+        confirm: {type: boolean, description: go on after a 409 confirm_required}
+
+    OperationList:
+      type: object
+      required: [volume, busy, current, last]
+      properties:
+        volume: {type: string}
+        busy: {type: boolean}
+        current:
+          allOf:
+            - $ref: "#/components/schemas/Operation"
+          nullable: true
+        last:
+          allOf:
+            - $ref: "#/components/schemas/Operation"
+          nullable: true

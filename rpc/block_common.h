@@ -75,7 +75,10 @@ typedef enum operations {
   MODIFY_PRIO_SRV,
   REBALANCE_SRV,
   HOST_TPG_SRV,
-  HOST_MAINT_SRV
+  HOST_MAINT_SRV,
+  VERSION_CLI_SRV,
+  VOLUMES_SRV,
+  HOST_METRICS_SRV
 } operations;
 
 
@@ -196,6 +199,12 @@ int glusterBlockCallRPC_1(char *host, void *cobj, operations opt,
 
 int blockHostReachable(const char *addr, char *err, size_t len);
 
+/* the names of the started gluster volumes */
+int blockVolumesStarted(char ***names, size_t *count);
+
+/* the exporter of gluster-blockd: state of the volumes and blocks here */
+void blockMetricsCollect(void);
+
 bool blockConfigfsTpgHasPortal(const char *tpgdir, const char *host);
 
 void *glusterBlockCreateRemote(void *data);
@@ -204,6 +213,9 @@ void *glusterBlockDeleteRemote(void *data);
 
 int glusterBlockCleanUp(struct glfs *glfs, char *blockname, bool forcedel,
                         bool unlink, blockRemoteDeleteResp *drobj);
+
+/* capabilities of a gluster-blockd without BLOCK_VERSION, NULL terminated */
+extern const char *const gbOldCapabilities[];
 
 int glusterBlockCheckCapabilities(void* blk, operations opt,
                                   blockServerDefPtr list,

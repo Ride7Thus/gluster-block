@@ -55,6 +55,8 @@ enum gbCapabilities {
   GB_MODIFY_PRIO_CAP,
   GB_HOST_MAINTENANCE_CAP,
 
+  GB_HOST_METRICS_CAP,
+
   GB_CAP_MAX
 };
 
@@ -77,6 +79,7 @@ static const char *const gbCapabilitiesLookup[] = {
   [GB_MODIFY_SIZE_CAP]         = "modify_size",
   [GB_MODIFY_PRIO_CAP]         = "modify_prio",
   [GB_HOST_MAINTENANCE_CAP]    = "host_maintenance",
+  [GB_HOST_METRICS_CAP]        = "host_metrics",
 
   [GB_REPLACE_CAP]             = "replace",
 

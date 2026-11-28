@@ -1,0 +1,952 @@
+# Russian translation of cockpit-gluster-block.
+# Copyright (c) 2026 gluster-block contributors
+# This file is part of gluster-block, licensed GPL-2.0-only OR LGPL-3.0-or-later.
+#
+# Update the template with "cockpit/run.sh npm run pot"; the unit tests
+# fail while a string of the sources has no translation here.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Hosts with an older gluster-blockd: $0"
+msgstr "Хосты со старым gluster-blockd: $0"
+
+msgid "Actions these hosts do not support are not offered. Upgrade them to use all of them."
+msgstr "Действия, которые эти хосты не поддерживают, недоступны. Обновите их, чтобы пользоваться всеми."
+
+msgid "Hosts that do not answer: $0"
+msgstr "Хосты не отвечают: $0"
+
+msgid "Gluster volumes"
+msgstr "Тома Gluster"
+
+msgid "Volume"
+msgstr "Том"
+
+msgid "Block devices"
+msgstr "Блочные устройства"
+
+msgid "Hosts"
+msgstr "Хосты"
+
+msgid "Operations"
+msgstr "Операции"
+
+msgid "gluster-block is not available"
+msgstr "gluster-block недоступен"
+
+msgid "Incompatible gluster-block-api"
+msgstr "Несовместимый gluster-block-api"
+
+msgid "gluster-block-apid speaks API $0, this plugin needs API $1.x. Install versions that match."
+msgstr "gluster-block-apid работает с API $0, этому модулю нужен API $1.x. Установите совместимые версии."
+
+msgid "creating"
+msgstr "создаётся"
+
+msgid "create failed"
+msgstr "создание не удалось"
+
+msgid "IQN"
+msgstr "IQN"
+
+msgid "GBID"
+msgstr "GBID"
+
+msgid "Portals"
+msgstr "Порталы"
+
+msgid "Preallocation"
+msgstr "Предвыделение"
+
+msgid "CHAP"
+msgstr "CHAP"
+
+msgid "enabled, user $0"
+msgstr "включён, пользователь $0"
+
+msgid "disabled"
+msgstr "выключен"
+
+msgid "I/O timeout"
+msgstr "Тайм-аут ввода-вывода"
+
+msgid "$0 s"
+msgstr "$0 с"
+
+msgid "default"
+msgstr "по умолчанию"
+
+msgid "Ring buffer"
+msgstr "Кольцевой буфер"
+
+msgid "$0 MiB"
+msgstr "$0 МиБ"
+
+msgid "Block size"
+msgstr "Размер блока"
+
+msgid "$0 bytes"
+msgstr "$0 байт"
+
+msgid "Resize failed on"
+msgstr "Изменение размера не удалось на"
+
+msgid "No block devices"
+msgstr "Нет блочных устройств"
+
+msgid "Name"
+msgstr "Имя"
+
+msgid "Size"
+msgstr "Размер"
+
+msgid "HA"
+msgstr "HA"
+
+msgid "Prio path"
+msgstr "Основной путь"
+
+msgid "Exported on"
+msgstr "Экспортируется"
+
+msgid "State"
+msgstr "Состояние"
+
+msgid "Details"
+msgstr "Подробности"
+
+msgid "$0 of $1"
+msgstr "$0 из $1"
+
+msgid "$0 failed"
+msgstr "сбоев: $0"
+
+msgid "degraded"
+msgstr "деградирован"
+
+msgid "ok"
+msgstr "здоров"
+
+msgid "Loading"
+msgstr "Загрузка"
+
+msgid "gluster-block-apid does not answer. Install gluster-block-api and run: systemctl enable --now gluster-block-apid"
+msgstr "gluster-block-apid не отвечает. Установите gluster-block-api и выполните: systemctl enable --now gluster-block-apid"
+
+msgid "Managing gluster-block needs administrative access."
+msgstr "Для управления gluster-block нужны права администратора."
+
+msgid "gluster-blockd does not answer on this node: systemctl status gluster-blockd"
+msgstr "gluster-blockd не отвечает на этом узле: systemctl status gluster-blockd"
+
+msgid "gluster-blockd is older than gluster-block-apid: restart or upgrade gluster-blockd."
+msgstr "gluster-blockd старее gluster-block-apid: перезапустите или обновите gluster-blockd."
+
+msgid "Can not get the data"
+msgstr "Не удалось получить данные"
+
+msgid "Refresh failed, the data shown may be old"
+msgstr "Обновление не удалось, данные могут быть устаревшими"
+
+msgid "active"
+msgstr "в работе"
+
+msgid "entering maintenance"
+msgstr "выводится в обслуживание"
+
+msgid "in maintenance"
+msgstr "на обслуживании"
+
+msgid "leaving maintenance"
+msgstr "возвращается из обслуживания"
+
+msgid "up"
+msgstr "работает"
+
+msgid "unreachable"
+msgstr "недоступен"
+
+msgid "old version"
+msgstr "старая версия"
+
+msgid "error"
+msgstr "ошибка"
+
+msgid "unknown"
+msgstr "неизвестно"
+
+msgid "Paths on $0"
+msgstr "Пути на $0"
+
+msgid "Block"
+msgstr "Блок"
+
+msgid "Path"
+msgstr "Путь"
+
+msgid "TPG"
+msgstr "TPG"
+
+msgid "Backstore"
+msgstr "Backstore"
+
+msgid "Initiators"
+msgstr "Инициаторы"
+
+msgid "I/O"
+msgstr "Ввод-вывод"
+
+msgid "Problem"
+msgstr "Проблема"
+
+msgid "prio (active/optimized)"
+msgstr "основной (active/optimized)"
+
+msgid "active/non-optimized"
+msgstr "active/non-optimized"
+
+msgid "$0 enabled"
+msgstr "$0 включена"
+
+msgid "$0 disabled"
+msgstr "$0 выключена"
+
+msgid "loaded"
+msgstr "загружен"
+
+msgid "not loaded"
+msgstr "не загружен"
+
+msgid "$0 cmds, $1 MB read, $2 MB written"
+msgstr "команд: $0, прочитано $1 МБ, записано $2 МБ"
+
+msgid "No hosts"
+msgstr "Нет хостов"
+
+msgid "Host"
+msgstr "Хост"
+
+msgid "gluster-blockd"
+msgstr "gluster-blockd"
+
+msgid "tcmu-runner"
+msgstr "tcmu-runner"
+
+msgid "Maintenance"
+msgstr "Обслуживание"
+
+msgid "Blocks"
+msgstr "Блоки"
+
+msgid "Prio paths"
+msgstr "Основные пути"
+
+msgid "Problems"
+msgstr "Проблемы"
+
+msgid "Some hosts or paths of this volume have problems"
+msgstr "У некоторых хостов или путей этого тома есть проблемы"
+
+msgid "Paths"
+msgstr "Пути"
+
+msgid "$0 exported, $1 loaded, $2 enabled"
+msgstr "экспорт: $0, загружено: $1, включено: $2"
+
+msgid "running"
+msgstr "выполняется"
+
+msgid "succeeded"
+msgstr "выполнена"
+
+msgid "failed"
+msgstr "ошибка"
+
+msgid "interrupted"
+msgstr "прервана"
+
+msgid "$0% — $1 left"
+msgstr "$0% — осталось $1"
+
+msgid "error $0"
+msgstr "ошибка $0"
+
+msgid "Operation"
+msgstr "Операция"
+
+msgid "Phase"
+msgstr "Фаза"
+
+msgid "Node"
+msgstr "Узел"
+
+msgid "Allocated"
+msgstr "Выделено"
+
+msgid "Started"
+msgstr "Начата"
+
+msgid "Duration"
+msgstr "Длительность"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Running operation"
+msgstr "Текущая операция"
+
+msgid "Last operation"
+msgstr "Последняя операция"
+
+msgid "No operations yet"
+msgstr "Операций ещё не было"
+
+msgid "$0 min $1 s"
+msgstr "$0 мин $1 с"
+
+msgid "$0 h $1 min"
+msgstr "$0 ч $1 мин"
+
+msgid "Type"
+msgstr "Тип"
+
+msgid "Status"
+msgstr "Статус"
+
+msgid "Bricks"
+msgstr "Бриков"
+
+msgid "none"
+msgstr "отсутствуют"
+
+msgid "prio path (active/optimized)"
+msgstr "основной путь (active/optimized)"
+
+msgid "Paths of $0"
+msgstr "Пути $0"
+
+msgid "Commands"
+msgstr "Команд"
+
+msgid "Read"
+msgstr "Прочитано"
+
+msgid "Written"
+msgstr "Записано"
+
+msgid "active/optimized (prio)"
+msgstr "active/optimized (основной)"
+
+msgid "no path"
+msgstr "нет пути"
+
+msgid "host does not answer"
+msgstr "хост не отвечает"
+
+msgid "Target IQN"
+msgstr "IQN target"
+
+msgid "none logged in"
+msgstr "никто не подключён"
+
+msgid "The paths and I/O counters of the hosts are not available"
+msgstr "Пути и счётчики ввода-вывода хостов недоступны"
+
+msgid "read $0, written $1"
+msgstr "прочитано $0, записано $1"
+
+msgid "$0 free of $1"
+msgstr "доступно $0 из $1"
+
+msgid "Space"
+msgstr "Место"
+
+msgid "I/O per path"
+msgstr "Ввод-вывод по путям"
+
+msgid "prio"
+msgstr "основной"
+
+msgid "read $0"
+msgstr "прочитано $0"
+
+msgid "written $0"
+msgstr "записано $0"
+
+msgid "the host does not answer"
+msgstr "хост не отвечает"
+
+msgid "I/O since the targets were set up:"
+msgstr "Ввод-вывод с момента настройки target:"
+
+msgid "$0% used"
+msgstr "занято $0%"
+
+msgid "Space, show as text"
+msgstr "Место, показать текстом"
+
+msgid "Space, show as bars"
+msgstr "Место, показать графиком"
+
+msgid "Throughput"
+msgstr "Скорость"
+
+msgid "now: read $0, written $1"
+msgstr "сейчас: чтение $0, запись $1"
+
+msgid "now: $0, read $1, written $2"
+msgstr "сейчас: $0, чтение $1, запись $2"
+
+msgid "$0 cmds/s"
+msgstr "$0 команд/с"
+
+msgid "I/O, show as numbers"
+msgstr "Ввод-вывод, показать числами"
+
+msgid "I/O, show as charts"
+msgstr "Ввод-вывод, показать графиком"
+
+msgid "$0 MB/s"
+msgstr "$0 МБ/с"
+
+msgid "Collecting samples: the throughput shows after a few refreshes."
+msgstr "Собираются замеры: скорость появится после нескольких обновлений."
+
+msgid "started"
+msgstr "запущен"
+
+msgid "stopped"
+msgstr "остановлен"
+
+msgid "created"
+msgstr "создан"
+
+msgid "down"
+msgstr "остановлен"
+
+msgid "deleting"
+msgstr "удаляется"
+
+msgid "resizing"
+msgstr "меняется размер"
+
+msgid "Another operation runs on this volume: $0"
+msgstr "На этом томе выполняется другая операция: $0"
+
+msgid "create"
+msgstr "создание"
+
+msgid "delete"
+msgstr "удаление"
+
+msgid "resize"
+msgstr "изменение размера"
+
+msgid "rebalance"
+msgstr "перебалансировка"
+
+msgid "maintenance start"
+msgstr "вывод в обслуживание"
+
+msgid "maintenance stop"
+msgstr "возврат из обслуживания"
+
+msgid "Create block device"
+msgstr "Создать блочное устройство"
+
+msgid "Resize"
+msgstr "Изменить размер"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Actions"
+msgstr "Действия"
+
+msgid "Another operation runs on this volume"
+msgstr "На этом томе выполняется другая операция"
+
+msgid "A host does not answer"
+msgstr "Хост не отвечает"
+
+msgid "A block device with this name exists"
+msgstr "Блочное устройство с таким именем уже есть"
+
+msgid "Not enough space on the volume"
+msgstr "На томе не хватает места"
+
+msgid "The request was refused"
+msgstr "Запрос отклонён"
+
+msgid "The block device does not exist any more"
+msgstr "Блочного устройства уже нет"
+
+msgid "Not allowed"
+msgstr "Не разрешено"
+
+msgid "The change failed"
+msgstr "Изменение не удалось"
+
+msgid "Unit"
+msgstr "Единица"
+
+msgid "The operation goes on when this dialog is closed: it stays in the Operations tab."
+msgstr "Операция продолжится и после закрытия окна: её видно на вкладке «Операции»."
+
+msgid "done"
+msgstr "готово"
+
+msgid "The operation failed"
+msgstr "Операция не удалась"
+
+msgid "Can not read the progress, the operation may still run"
+msgstr "Не удаётся прочитать прогресс, операция, возможно, ещё идёт"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Letters, digits, _ and -, at most 254 characters"
+msgstr "Буквы, цифры, _ и -, не больше 254 символов"
+
+msgid "A size above zero"
+msgstr "Размер больше нуля"
+
+msgid "The volume has $0 free"
+msgstr "На томе доступно $0"
+
+msgid "At least one host"
+msgstr "Хотя бы один хост"
+
+msgid "1 to 1024 MiB"
+msgstr "от 1 до 1024 МиБ"
+
+msgid "A multiple of 512"
+msgstr "Кратно 512"
+
+msgid "1 to 3600 seconds"
+msgstr "от 1 до 3600 секунд"
+
+msgid "Confirm a thin block device"
+msgstr "Подтвердите тонкое блочное устройство"
+
+msgid "Create anyway"
+msgstr "Всё равно создать"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Create a block device on $0"
+msgstr "Создать блочное устройство на $0"
+
+msgid "Creating $0"
+msgstr "Создаётся $0"
+
+msgid "Block device $0 is created"
+msgstr "Блочное устройство $0 создано"
+
+msgid "Create"
+msgstr "Создать"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "$0 free on the volume"
+msgstr "На томе доступно $0"
+
+msgid "$0 (does not answer)"
+msgstr "$0 (не отвечает)"
+
+msgid "Every chosen host exports the block: $0 paths (HA $0)."
+msgstr "Каждый выбранный хост экспортирует блок: путей — $0 (HA $0)."
+
+msgid "Full"
+msgstr "Полное"
+
+msgid "The whole size is allocated now. Takes a while on big devices."
+msgstr "Весь объём выделяется сразу. На больших устройствах это небыстро."
+
+msgid "Thin"
+msgstr "Тонкое"
+
+msgid "Space is allocated on write."
+msgstr "Место выделяется при записи."
+
+msgid "The volume is dispersed: block devices there need full preallocation."
+msgstr "Том dispersed: блочным устройствам на нём нужно полное предвыделение."
+
+msgid "More options"
+msgstr "Дополнительно"
+
+msgid "Initiators log in with a user name and password"
+msgstr "Инициаторы входят по имени и паролю"
+
+msgid "MiB, 1 to 1024"
+msgstr "МиБ, от 1 до 1024"
+
+msgid "Bytes, a multiple of 512"
+msgstr "Байт, кратно 512"
+
+msgid "Seconds, 1 to 3600"
+msgstr "Секунд, от 1 до 3600"
+
+msgid "$0 has $1 now"
+msgstr "Размер $0 теперь $1"
+
+msgid "The initiators see the new size after a rescan, on each of them:"
+msgstr "Инициаторы увидят новый размер после пересканирования, на каждом из них:"
+
+msgid "Resize $0"
+msgstr "Изменить размер $0"
+
+msgid "Resizing $0"
+msgstr "Меняется размер $0"
+
+msgid "Shrink"
+msgstr "Уменьшить"
+
+msgid "Current size"
+msgstr "Текущий размер"
+
+msgid "New size"
+msgstr "Новый размер"
+
+msgid "That is the current size"
+msgstr "Это текущий размер"
+
+msgid "Shrinking cuts off $0 at the end of the device"
+msgstr "Уменьшение отрежет $0 в конце устройства"
+
+msgid "Whatever the initiators keep there is lost: shrink the file system or volume on it first."
+msgstr "Всё, что инициаторы хранят там, пропадёт: сначала уменьшите файловую систему или том на устройстве."
+
+msgid "I understand that this data is lost"
+msgstr "Я понимаю, что эти данные пропадут"
+
+msgid "Delete $0"
+msgstr "Удалить $0"
+
+msgid "The block device does not exist any more."
+msgstr "Блочного устройства уже нет."
+
+msgid "Deleting $0"
+msgstr "Удаляется $0"
+
+msgid "Block device $0 is deleted"
+msgstr "Блочное устройство $0 удалено"
+
+msgid "Initiators logged in to $0 lose the device"
+msgstr "Инициаторы, подключённые к $0, потеряют устройство"
+
+msgid "The targets of $0 are removed on all its hosts."
+msgstr "Target $0 удаляется на всех его хостах."
+
+msgid "Remove the backing file too"
+msgstr "Удалить и файл с данными"
+
+msgid "All data of $0 ($1) is lost."
+msgstr "Все данные $0 ($1) пропадут."
+
+msgid "The file stays in /block-store of the volume and can be used for a new block device."
+msgstr "Файл останется в /block-store тома, его можно использовать для нового блочного устройства."
+
+msgid "Delete although $0 do not answer"
+msgstr "Удалить, хотя $0 не отвечают"
+
+msgid "Their target of this block is not removed: failures there are ignored."
+msgstr "На них target этого блока не удаляется: ошибки там пропускаются."
+
+msgid "Type $0 to confirm"
+msgstr "Введите $0 для подтверждения"
+
+msgid "gluster-blockd refuses it"
+msgstr "gluster-blockd отказывает"
+
+msgid "Prio path of $0"
+msgstr "Основной путь $0"
+
+msgid "The prio path of $0 is $1 now"
+msgstr "Основной путь $0 теперь $1"
+
+msgid "The initiators switch at their next path check."
+msgstr "Инициаторы переключатся при следующей проверке путей."
+
+msgid "prio path now"
+msgstr "сейчас основной"
+
+msgid "does not answer"
+msgstr "не отвечает"
+
+msgid "Move prio path"
+msgstr "Перенести основной путь"
+
+msgid "The host of the prio path gets the active/optimized ALUA state, the others active/non-optimized."
+msgstr "Хост основного пути получает ALUA-состояние active/optimized, остальные — active/non-optimized."
+
+msgid "Skip the hosts that do not answer: $0"
+msgstr "Пропустить неотвечающие хосты: $0"
+
+msgid "Reload the block there once they are back."
+msgstr "Когда они вернутся, выполните на них reload блока."
+
+msgid "Rebalance prio paths"
+msgstr "Перебалансировать основные пути"
+
+msgid "Rebalancing prio paths"
+msgstr "Перебалансировка основных путей"
+
+msgid "$0 prio paths moved"
+msgstr "Перенесено основных путей: $0"
+
+msgid "Move $0 prio paths"
+msgstr "Перенести основные пути ($0)"
+
+msgid "The prio paths are spread evenly: nothing to move."
+msgstr "Основные пути распределены равномерно: переносить нечего."
+
+msgid "Prio paths on hosts that do not answer move first, then they are levelled. A block moves only to one of its own hosts."
+msgstr "Сначала переносятся основные пути с неотвечающих хостов, затем они выравниваются. Блок переносится только на один из своих хостов."
+
+msgid "Moves"
+msgstr "Переносы"
+
+msgid "From"
+msgstr "Откуда"
+
+msgid "To"
+msgstr "Куда"
+
+msgid "Prio paths per host"
+msgstr "Основные пути по хостам"
+
+msgid "Prio paths now"
+msgstr "Сейчас"
+
+msgid "After"
+msgstr "После"
+
+msgid "Left out (in maintenance or not answering): $0"
+msgstr "Не участвуют (на обслуживании или не отвечают): $0"
+
+msgid "Force maintenance of $0"
+msgstr "Принудительное обслуживание $0"
+
+msgid "Start anyway"
+msgstr "Всё равно начать"
+
+msgid "Start maintenance of $0"
+msgstr "Вывести $0 в обслуживание"
+
+msgid "Stop maintenance of $0"
+msgstr "Вернуть $0 из обслуживания"
+
+msgid "$0 enters maintenance"
+msgstr "$0 выводится в обслуживание"
+
+msgid "$0 leaves maintenance"
+msgstr "$0 возвращается из обслуживания"
+
+msgid "$0 is in maintenance"
+msgstr "$0 на обслуживании"
+
+msgid "$0 is back in service"
+msgstr "$0 снова в работе"
+
+msgid "Its TPGs are disabled, also after a reboot. Do the work, then stop the maintenance."
+msgstr "Его TPG выключены, в том числе после перезагрузки. Выполните работы, затем верните хост из обслуживания."
+
+msgid "Its TPGs are enabled, the initiators use its paths again."
+msgstr "Его TPG включены, инициаторы снова используют его пути."
+
+msgid "Start maintenance"
+msgstr "Вывести в обслуживание"
+
+msgid "Stop maintenance"
+msgstr "Вернуть из обслуживания"
+
+msgid "Force skips this check, gluster-blockd then shows what it skips and asks first."
+msgstr "Принудительный режим пропускает эту проверку; gluster-blockd сначала покажет, что будет пропущено, и спросит подтверждение."
+
+msgid "Only for the block devices of volume $0, do it for every volume the host serves."
+msgstr "Только для блочных устройств тома $0 — повторите для каждого тома, который обслуживает хост."
+
+msgid "The prio paths of $0 move to the other hosts of each block ($1 now)."
+msgstr "Основные пути $0 переносятся на другие хосты каждого блока (сейчас их $1)."
+
+msgid "gluster-blockd waits until the initiators do no more I/O through its LUNs."
+msgstr "gluster-blockd ждёт, пока инициаторы перестанут вести ввод-вывод через его LUN."
+
+msgid "Its TPGs are disabled; they stay disabled over a reboot."
+msgstr "Его TPG выключаются и остаются выключенными после перезагрузки."
+
+msgid "Prio paths on it now: $0"
+msgstr "Основные пути на нём сейчас: $0"
+
+msgid "Force: skip the checks and the wait for idle I/O"
+msgstr "Принудительно: без проверок и без ожидания простоя ввода-вывода"
+
+msgid "Initiators that still do I/O through the host fail over, blocks without another path get I/O errors."
+msgstr "Инициаторы, которые ещё ведут ввод-вывод через хост, переключатся на другие пути; у блоков без другого пути будут ошибки ввода-вывода."
+
+msgid "The TPGs of $0 are enabled again with the ALUA states of now: prio paths moved while it was out stay where they are."
+msgstr "TPG $0 снова включаются с текущими ALUA-состояниями: основные пути, перенесённые за время обслуживания, остаются на месте."
+
+msgid "Spread the prio paths again afterwards"
+msgstr "После этого снова распределить основные пути"
+
+msgid "Skip the tcmu-runner check"
+msgstr "Пропустить проверку tcmu-runner"
+
+msgid "tcmu-runner is $0 on the host: its LUNs can not do I/O until it runs."
+msgstr "tcmu-runner на хосте: $0; пока он не запущен, его LUN не могут вести ввод-вывод."
+
+msgid "no answer"
+msgstr "не отвечает"
+
+msgid "ano"
+msgstr "ano"
+
+msgid "Metrics"
+msgstr "Метрики"
+
+msgid "Devices"
+msgstr "Устройства"
+
+msgid "$0 ms"
+msgstr "$0 мс"
+
+msgid "$0 IOPS"
+msgstr "$0 IOPS"
+
+msgid "not configured"
+msgstr "не настроен"
+
+msgid "no file"
+msgstr "нет файла"
+
+msgid "unreadable"
+msgstr "не читается"
+
+msgid "$0: $1 s old"
+msgstr "$0: устарел, $1 с"
+
+msgid "$0: $1 s ago"
+msgstr "$0: $1 с назад"
+
+msgid "serving I/O"
+msgstr "обслуживает I/O"
+
+msgid "standby"
+msgstr "резерв"
+
+msgid "read locked"
+msgstr "блокировка чтения"
+
+msgid "locking"
+msgstr "блокируется"
+
+msgid "in recovery"
+msgstr "восстанавливается"
+
+msgid "Commands not completed ok"
+msgstr "Команды с ошибкой"
+
+msgid "Gluster errors"
+msgstr "Ошибки Gluster"
+
+msgid "Commands timed out"
+msgstr "Команды по тайм-ауту"
+
+msgid "Connections lost"
+msgstr "Потери соединения"
+
+msgid "Lock lost"
+msgstr "Потери блокировки"
+
+msgid "tcmu-runner $0"
+msgstr "tcmu-runner $0"
+
+msgid "written every $0 s"
+msgstr "запись каждые $0 с"
+
+msgid "gluster-blockd on $0 is too old for metrics"
+msgstr "gluster-blockd на $0 слишком старый для метрик"
+
+msgid "It reports them from version 0.5.52 on."
+msgstr "Метрики есть начиная с версии 0.5.52."
+
+msgid "$0 does not answer"
+msgstr "$0 не отвечает"
+
+msgid "tcmu-runner writes no metrics on this host"
+msgstr "tcmu-runner на этом хосте не пишет метрики"
+
+msgid "Set metrics_file in /etc/tcmu/tcmu.conf and restart tcmu-runner."
+msgstr "Задайте metrics_file в /etc/tcmu/tcmu.conf и перезапустите tcmu-runner."
+
+msgid "The metrics file of tcmu-runner is missing: $0"
+msgstr "Нет файла метрик tcmu-runner: $0"
+
+msgid "Is tcmu-runner running with metrics_file set?"
+msgstr "Запущен ли tcmu-runner с заданным metrics_file?"
+
+msgid "IOPS read / write"
+msgstr "IOPS чтение / запись"
+
+msgid "Latency p99 read / write"
+msgstr "Задержка p99 чтение / запись"
+
+msgid "In flight"
+msgstr "В обработке"
+
+msgid "I/O errors"
+msgstr "Ошибки I/O"
+
+msgid "Rates between the last two writes of the tcmu-runner file, latency inside tcmu-runner (backend and queueing, not the network); I/O errors since tcmu-runner started. Click a block for its charts."
+msgstr "Скорости — между двумя последними записями файла tcmu-runner, задержка — внутри tcmu-runner (бэкенд и очередь, без сети); ошибки I/O — с запуска tcmu-runner. Нажмите на блок, чтобы увидеть графики."
+
+msgid "Latency p99"
+msgstr "Задержка p99"
+
+msgid "tcmu-runner reports no block of this volume"
+msgstr "tcmu-runner не сообщает ни об одном блоке этого тома"
+
+msgid "gluster-blockd $0"
+msgstr "gluster-blockd $0"
+
+msgid "Requests failed"
+msgstr "Запросов с ошибкой"
+
+msgid "Operations running"
+msgstr "Идёт операций"
+
+msgid "targetcli failures"
+msgstr "Сбоев targetcli"
+
+msgid "Services"
+msgstr "Службы"
+
+msgid "uneven"
+msgstr "неравномерно"
+
+msgid "Priority"
+msgstr "Приоритет"
+msgid "maintenance"
+msgstr "обслуживание"
+
+msgid "Make $0 the prio path of $1"
+msgstr "Сделать $0 основным путём $1"
+
+msgid "The metadata says the prio path is $0"
+msgstr "По метаданным основной путь — $0"
+
+msgid "metadata differs"
+msgstr "метаданные расходятся"
+
+msgid "prio: active/optimized, the path the initiators use; ano: active/non-optimized, standby."
+msgstr "основной (prio): active/optimized, путь, которым пользуются инициаторы; ano: active/non-optimized, резерв."
+
+msgid "Click an ano path to make it the prio path of its block."
+msgstr "Нажмите на путь ano, чтобы сделать его основным путём блока."

@@ -117,9 +117,9 @@ gluster-block (0.4)
 usage:
   gluster-block [timeout <seconds>] [--wait] [--yes] <command> <volname[/blockname]> [<args>] [--json*]
 
-  create and modify size return as soon as the request is accepted
-  (RESULT: IN-PROGRESS) and finish in background, use 'status' to
-  track them. With --wait (or GB_CLI_WAIT=yes) the cli waits for the
+  create, delete and modify size return as soon as the request is
+  accepted (RESULT: IN-PROGRESS) and finish in background, use 'status'
+  to track them. With --wait (or GB_CLI_WAIT=yes) the cli waits for the
   result instead.
 
 commands:
@@ -149,6 +149,10 @@ commands:
         gluster-blockd, tcmu-runner, loaded blocks, enabled TPGs and
         prio paths; with <host> the state of each block on that host.
 
+  hosts   <volname> [<host>] metrics
+        the metrics files of the hosts (tcmu-runner, gluster-blockd, LIO)
+        for the blocks of the volume; --json parses the samples.
+
   hosts   <volname> rebalance [dry-run]
         spread the prio paths of the volume evenly over the hosts that
         answer, moving them off hosts that do not first. Runs in
@@ -164,6 +168,17 @@ commands:
         bring the host back: sync its ALUA groups, enable its TPGs;
         rebalance spreads the prio paths again, force skips the
         tcmu-runner check. Runs in background.
+
+  volumes
+        gluster volumes of the cluster: type, status, size, free space,
+        bricks and the number of block devices of the volumes that
+        host them.
+
+  version [<volname>]
+        alone the version of the cli; with --json* or a volume the
+        version, cli RPC revision and capabilities of gluster-blockd,
+        with a volume also of every host of the volume and the
+        capabilities all hosts that answer share.
 
   info    <volname/blockname>
         details about block device.
@@ -189,16 +204,14 @@ commands:
   help
         show this message and exit.
 
-  version
-        show version info and exit.
-
 common cli options: (fixed formats)
   timeout <seconds>
         it is the time in seconds that cli can wait for daemon to respond.
         [default: timeout 300]
   --wait
-        wait until a background create or modify size finishes and print
-        its result. [default: return RESULT: IN-PROGRESS at once]
+        wait until a background create, delete, modify size, rebalance
+        or maintenance finishes and print its result.
+        [default: return RESULT: IN-PROGRESS at once]
   --yes
         do not ask for confirmation, e.g. 'prealloc no' on a dispersed
         volume.
@@ -347,6 +360,28 @@ MOVES: 2 (dry run)
   block-1: 192.168.1.11 -> 192.168.1.12
   block-4: 192.168.1.11 -> 192.168.1.13
 PRIO PATHS: 192.168.1.11=2 192.168.1.12=2 192.168.1.13=2
+RESULT: SUCCESS
+</pre>
+
+The metrics of the hosts of a volume, read through gluster-blockd of each
+host (port 24010, no node_exporter needed): the files of tcmu-runner
+(`metrics_file` of `/etc/tcmu/tcmu.conf`), of gluster-blockd
+(`GB_METRICS_FILE`) and `lio.prom` of `lio-stats.sh` next to the tcmu-runner
+file, only the lines of the blocks of the volume and of the host. A source
+is `off` when it is not configured, `absent` when its file is missing; a
+host with an older gluster-blockd shows `old-version`.
+<pre>
+<b># gluster-block hosts hosting-volume 192.168.1.12 metrics</b>
+HOST: 192.168.1.12
+DAEMON: up
+## SOURCE tcmu-runner ok 4 /var/lib/node_exporter/textfile_collector/tcmu_runner.prom
+# HELP tcmu_commands_total Completed SCSI commands
+# TYPE tcmu_commands_total counter
+tcmu_commands_total{device="block-1",handler="glfs",op="read",status="ok"} 182734
+...
+## SOURCE gluster-blockd ok 9 /var/lib/node_exporter/textfile_collector/gluster_block.prom
+...
+## SOURCE lio absent - /var/lib/node_exporter/textfile_collector/lio.prom
 RESULT: SUCCESS
 </pre>
 
@@ -510,13 +545,237 @@ On client node
 # umount /mnt
 # iscsiadm -m node -u
 
-On the server node
-<b># gluster-block delete hosting-volume/block-volume</b>
+On the server node (delete runs in background like create, --wait waits)
+<b># gluster-block --wait delete hosting-volume/block-volume</b>
 SUCCESSFUL ON: 192.168.1.11 192.168.1.12 192.168.1.13
 RESULT: SUCCESS
 </pre>
 
 <b>NOTE:</b> gluster-block cannot track iSCSI targets created manually using targetcli.
+
+##### Volumes and versions
+
+`volumes` lists the gluster volumes with their type, status and bricks; for
+the started ones it tells their size and free space (as clients see it, a
+dispersed volume without its redundancy) and whether they host block devices
+and how many. A
+volume hosts blocks once the first block is created on it: only `create`
+makes the metadata, `list` and `hosts` show nothing on another volume and
+the other commands answer that the block does not exist.
+<pre>
+<b># gluster-block volumes</b>
+VOLUME                   TYPE                     STATUS   BLOCKS   SIZE         FREE         BRICKS
+hosting-volume           Replicate                Started  2        1.0 TiB      620.5 GiB    1 x 3 = 3
+ec-volume                Disperse                 Started  -        2.0 TiB      2.0 TiB      1 x (2 + 1) = 3
+</pre>
+
+`version` alone prints the version of the cli. With a volume (or `--json`) it
+asks gluster-blockd: its version, the revision of its cli RPC program (what
+gluster-block-apid checks) and its capabilities, with a volume also those of
+every host of the volume and the capabilities all hosts that answer share. A
+host that does not answer is listed, it does not narrow the common ones.
+<pre>
+<b># gluster-block version hosting-volume</b>
+VERSION: 0.5.52
+CLI-RPC-REV: 18
+CAPABILITIES: create create_ha create_prealloc create_auth delete ... host_maintenance host_metrics
+HOST: 192.168.1.11 up 0.5.52
+HOST: 192.168.1.12 up 0.5.52
+HOST: 192.168.1.13 up 0.5.33
+COMMON-CAPABILITIES: create create_ha create_prealloc ... host_maintenance
+</pre>
+
+### HTTP API
+
+The `gluster-block-api` package (EL only for now) has `gluster-block-apid`, a
+bridge between HTTP clients and the local gluster-blockd. The Cockpit plugin
+uses it; any node can be asked, its gluster-blockd coordinates the other
+hosts of a block as it does for the cli. The API is described in
+[docs/api/openapi.yaml](docs/api/openapi.yaml) (installed with the package):
+JSON with snake_case keys, sizes in bytes, `null` for what is unknown, errors
+as `{"error": {"code", "message", "errno"}}` with the HTTP status of the
+errno (404 not found, 409 exists or needs a confirmation, 423 the volume is
+busy with another operation, 502 a host does not answer, 503 gluster-blockd
+does not answer or is older than gluster-block-apid). API v1 only changes
+compatibly, CI checks it.
+
+It listens on the unix socket `/run/gluster-block/api.sock`, mode 0600 for
+root: the socket is the access control, its clients may do everything.
+Settings are in
+`/etc/sysconfig/gluster-block-apid`, the log is
+`/var/log/gluster-block/gluster-block-apid.log`.
+<pre>
+<b># systemctl enable --now gluster-block-apid</b>
+<b># curl -s --unix-socket /run/gluster-block/api.sock http://localhost/api/v1/volumes/hosting-volume/blocks/block-volume</b>
+{"name":"block-volume","volume":"hosting-volume","gbid":"6b60c53c-...","size_bytes":1073741824,"ha":3,
+ "prio_path":"192.168.1.11","exported_on":["192.168.1.11","192.168.1.12","192.168.1.13"],...}
+</pre>
+
+Endpoints, all under `/api/v1`:
+
+| Endpoint | |
+|---|---|
+| `GET /version[?volume=<vol>]` | versions, capabilities and the `features` a client may offer |
+| `GET /volumes`, `/volumes/<vol>` | gluster volumes |
+| `GET /volumes/<vol>/blocks[?detail=1]`, `/blocks/<block>` | block devices |
+| `POST /volumes/<vol>/blocks` | create (`name`, `size_bytes`, `hosts`, optional `auth`, `prealloc`, ...) |
+| `PATCH /volumes/<vol>/blocks/<block>` | one of `size_bytes` (+`force` to shrink), `auth: {enabled}`, `prio_path` |
+| `DELETE /volumes/<vol>/blocks/<block>[?unlink_storage=false&force=true]` | delete |
+| `POST /volumes/<vol>/rebalance` | spread the prio paths (`dry_run` for the plan) |
+| `POST /volumes/<vol>/hosts/<host>/maintenance` | `action` start or stop, `force`, `rebalance` |
+| `GET /volumes/<vol>/hosts`, `/hosts/<host>` | state of the hosts, of each block on a host |
+| `GET /volumes/<vol>/hosts/<host>/metrics` | the metrics of a host (tcmu-runner, gluster-blockd, LIO) for the blocks of the volume, parsed |
+| `GET /volumes/<vol>/operations`, `/operations/<id>` | long operations, poll one until it is no longer `running` |
+| `GET /healthz` | 200 when gluster-blockd answers and is compatible |
+
+Create, delete, resize, rebalance and maintenance answer 202 with the
+operation and its `Location`. A create of a block that exists with the same
+size and hosts answers 200 with the block, a delete of a block that does not
+exist 204, so a client may simply repeat a request. A thin block on a
+dispersed volume or a forced maintenance answers 409 `confirm_required` with
+what it would do: send the request again with `"confirm": true`. While a
+long operation runs on the volume the others get 423 `volume_busy` (wait for
+it); what gluster-blockd refuses on purpose (a host in maintenance, a block
+that would lose its last working path, tcmu-runner stopped) gets 409
+`refused` with the reason, `force` may skip it. A change a host of the block
+can not do because its gluster-blockd is too old gets 409 `not_supported`
+before anything changed. A volume without enough space answers 507
+`no_space`.
+<pre>
+<b># curl -s -X POST --unix-socket /run/gluster-block/api.sock -H 'Content-Type: application/json' \
+    -d '{"name": "block-2", "size_bytes": 10737418240, "hosts": ["192.168.1.11", "192.168.1.12", "192.168.1.13"]}' \
+    http://localhost/api/v1/volumes/hosting-volume/blocks</b>
+{"id":"3f0c...","volume":"hosting-volume","operation":"create","block":"block-2","state":"running",...}
+<b># curl -s --unix-socket /run/gluster-block/api.sock http://localhost/api/v1/volumes/hosting-volume/operations/3f0c...</b>
+{"id":"3f0c...","state":"running","phase":"allocating storage","step":{"percent":42,...},...}
+</pre>
+
+Remote clients (operators, scripts) use the TCP listener: set
+`GB_API_LISTEN`, `GB_API_TLS_CERT` and `GB_API_TLS_KEY` in
+`/etc/sysconfig/gluster-block-apid`, it is TLS only. A client shows a
+certificate signed by `GB_API_TLS_CA` or a bearer token; the tokens file
+(`/etc/gluster-block/api-tokens`, mode 0600) gives them the role `read` (GET
+only) or `admin`. Anonymous clients get 401, except for `GET /healthz`.
+<pre>
+<b># gluster-block-apid --new-token backup-script read</b>
+token: gbt_6b1c...
+add this line to /etc/gluster-block/api-tokens and run 'systemctl reload gluster-block-apid':
+token backup-script read sha256:9f2a...
+<b># echo 'cert operator.example.com admin' >> /etc/gluster-block/api-tokens</b>
+<b># systemctl reload gluster-block-apid</b>
+<b># curl -s --cacert ca.crt -H 'Authorization: Bearer gbt_6b1c...' https://node1:8443/api/v1/volumes</b>
+</pre>
+Only the hash of a token is kept. Every change is logged as `AUDIT` with the
+client in `gluster-block-apid.log`, and as `api <client>: ...` in the
+cmd_history.log of gluster-blockd.
+
+Input is checked strictly: URLs are not %-decoded (names never need it),
+bodies must be strict JSON objects of at most 64 KiB, unknown fields and
+strings with NUL characters are refused. The TLS listener takes at most 16
+connections of one client and closes idle ones after 60 seconds.
+
+<b>NOTE:</b> the inter-node RPC of gluster-blockd (TCP 24010) has no
+authentication; let only the nodes of the cluster reach it (see BACKLOG.md).
+
+### Monitoring
+
+gluster-blockd writes Prometheus metrics to a file for the textfile
+collector of node_exporter, like tcmu-runner: requests and their time, long
+operations, calls to the other hosts, targetcli runs, waits for the metadata
+lock, the services of the host, and the state of the blocks it exports
+(prio path, TPG, backstore, initiators, failed hosts, maintenance, peers
+that answer). Set the file in `/etc/sysconfig/gluster-blockd` and restart
+the daemon (the initiators are not disturbed):
+<pre>
+GB_METRICS_FILE="/var/lib/node_exporter/textfile_collector/gluster_block.prom"
+</pre>
+
+Alert rules, a Prometheus example and a Grafana dashboard are in
+`/usr/share/gluster-block/monitoring/`; all metrics, the alerts and how to set
+it up are in [docs/monitoring.md](docs/monitoring.md).
+
+### Cockpit plugin
+
+`cockpit-gluster-block` (EL, noarch) adds "Gluster Block" to Cockpit: the
+gluster volumes, the block devices of a volume, its hosts with the paths of
+every block (prio path = active/optimized), and the running or last long
+operation with its progress. Block devices are created, resized and deleted
+there: the dialogs check the input, ask what gluster-blockd asks to confirm
+(a thin block on a dispersed volume), need a check box to shrink and the
+name typed to delete, and show the progress of the operation; while one
+runs on the volume the others wait. The tabs "Block devices" and "Hosts"
+open a menu of their views:
+
+- Block devices / Devices: the blocks with their paths and actions;
+- Block devices / Metrics: per host what tcmu-runner reports about each
+  block (IOPS, throughput, p99 latency, commands in flight, I/O errors,
+  lock, recovery) with charts while the page is open, and the state of
+  gluster-blockd;
+- Hosts / Hosts: the hosts, maintenance start and stop; what gluster-blockd
+  refuses is shown with its reason, force asks first;
+- Hosts / Prio paths: the blocks grouped by the hosts they are on, with the
+  ALUA state of every path as configfs has it (a prio path the metadata
+  disagrees on is marked) and the prio paths per host; a click on a path
+  makes it the prio path, rebalance shows its plan before it moves
+  anything.
+
+Actions that a host of the volume does not support are not offered. It
+talks to gluster-block-apid on the node through the Cockpit bridge as
+superuser (administrative access).
+<pre>
+<b># dnf install cockpit-gluster-block gluster-block-api</b>
+<b># systemctl enable --now gluster-block-apid cockpit.socket</b>
+</pre>
+
+Development, in [cockpit/](cockpit/); node runs in containers only
+(`cockpit/run.sh`), nothing is installed on the machine:
+
+| | |
+|---|---|
+| `make -C cockpit` | build `cockpit/dist/` |
+| `make -C cockpit check` | lint, unit tests: the mock apid against `docs/api/openapi.yaml`, complete translations |
+| `make -C cockpit dev` | the plugin without Cockpit on the mock apid, http://localhost:8080, a bar to pick the scenario, the language and the theme |
+| `make -C cockpit devel-container` | real Cockpit (systemd, privileged container) with the mock apid, http://localhost:9090/gluster-block, admin / admin, administrative access through sudo; `GB_SCENARIO=host-down` and so on |
+| `make -C cockpit devel-install` | on a node: use `cockpit/dist` instead of the package (`devel-uninstall` undoes it) |
+| `make -C cockpit watch RSYNC=node1` | rebuild on changes and copy to node1 |
+| `make -C cockpit screenshots` | every page in every scenario and the dialogs into `cockpit/test-results/screenshots/<lang>/<theme>/<scenario>/<form>.png` (CI keeps them per pull request) |
+| `make -C cockpit rpm` | `build/cockpit/rpms/cockpit-gluster-block-*.noarch.rpm` |
+
+Scenarios of the mock: healthy, big (500 blocks, 8 hosts), wide (5 hosts,
+a dispersed volume, blocks with several initiators), host-down,
+maintenance, mixed-versions (a host with an old gluster-blockd), errors,
+slow, apid-down. Creates, resizes and deletes run in the mock as operations
+that take some seconds and stay until it stops. Translations are in
+`cockpit/po/` (`make -C cockpit pot` updates the template).
+
+A restarted gluster-blockd of an older version is refused with 503
+`daemon_incompatible` until it is upgraded: both come from the same build,
+an upgrade of the packages restarts both.
+
+### Upgrades
+
+The version is `0.MAJOR.PATCH`: the middle number is the major version.
+Within one major version (0.5.x to a later 0.5.y), upgrading the packages
+or only gluster-blockd, host by host or all at once, on volumes with running
+block devices:
+
+- keeps the IQN of every block and its metadata on the volume;
+- does not change LIO: targets, TPGs and which of them are enabled,
+  portals, LUNs, backstores and their attributes, ALUA groups, ACLs and
+  CHAP stay as they are, no targetcli or targetctl call changes them;
+- does not stop, restart or signal tcmu-runner;
+- does not restart or stop `gluster-block-target.service` (its stop clears
+  all LIO configuration of the host); only gluster-blockd is restarted, the
+  initiators do not notice it;
+- keeps block devices created by the older version manageable (info,
+  resize, prio-path, maintenance, delete) and lets hosts of both versions
+  work together during a rolling upgrade.
+
+A change that cannot keep this is released with a new major version (0.6.0)
+and a migration section in NEWS. `tests/functional/test_upgrade.py` (rolling
+upgrade of a cluster from the last two releases) and
+`tests/upgrade/packages.sh` (RPM on Rocky 9, deb on Debian 12, from the last
+two releases) check it in CI.
 
 ------
 

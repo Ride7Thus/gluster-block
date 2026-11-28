@@ -30,6 +30,9 @@
 # include  <stdarg.h>
 # include  <sys/socket.h>
 # include  <netinet/in.h>
+# include  <arpa/inet.h>
+# include  <ifaddrs.h>
+# include  <math.h>
 
 # include  "config.h"
 # include  "block_common.h"
@@ -70,6 +73,7 @@ typedef struct gbHostBlock {
   char   meta[32];       /* status of the host in the block metadata */
   bool   exported;       /* the metadata says the host exports it */
   bool   prio;           /* the host is the prio path of the block */
+  size_t size;           /* bytes, from the metadata */
 
   bool   reported;       /* the host answered for this block */
   bool   backstore;      /* tcmu backstore loaded */
@@ -101,6 +105,13 @@ typedef struct gbHost {
   size_t       nenabled;
   size_t       nprio;
   size_t       nproblems;
+
+  bool         wantCaps;       /* also ask the capabilities (BLOCK_VERSION) */
+  bool         capsKnown;
+  char       **caps;           /* names of the capabilities it supports */
+  size_t       ncaps;
+
+  char        *metrics;        /* answer of BLOCK_HOST_METRICS */
 } gbHost;
 
 
@@ -506,6 +517,79 @@ block_host_status_1_svc(blockHostStatus *blk, blockResponse *reply,
  * ------------------------------------------------------------------------ */
 
 static void
+gbHostCapsFree(gbHost *h)
+{
+  size_t i;
+
+
+  for (i = 0; i < h->ncaps; i++) {
+    GB_FREE(h->caps[i]);
+  }
+  GB_FREE(h->caps);
+  h->ncaps = 0;
+  h->capsKnown = false;
+}
+
+
+static int
+gbHostCapsAdd(gbHost *h, const char *cap)
+{
+  if (GB_REALLOC_N(h->caps, h->ncaps + 1) < 0) {
+    return -1;
+  }
+  if (GB_STRDUP(h->caps[h->ncaps], cap) < 0) {
+    return -1;
+  }
+  h->ncaps++;
+  return 0;
+}
+
+
+/* capabilities of the host, on the connection of gbHostQuery() */
+static void
+gbHostQueryCaps(gbHost *h, CLIENT *clnt)
+{
+  blockResponse reply = {0,};
+  enum clnt_stat stat;
+  gbCapObj *caps;
+  size_t i, n;
+
+
+  stat = block_version_1(NULL, &reply, clnt);
+  if (stat == RPC_PROCUNAVAIL) {
+    /* older than capabilities: what every such version could do */
+    for (i = 0; gbOldCapabilities[i]; i++) {
+      if (gbHostCapsAdd(h, gbOldCapabilities[i])) {
+        gbHostCapsFree(h);
+        return;
+      }
+    }
+    h->capsKnown = true;
+    return;
+  }
+  if (stat != RPC_SUCCESS) {
+    LOG("mgmt", GB_LOG_WARNING, "%son host %s",
+        clnt_sperror(clnt, "capabilities call failed"), h->addr);
+    return;
+  }
+
+  caps = (gbCapObj *)reply.xdata.xdata_val;
+  n = reply.xdata.xdata_len / sizeof(gbCapObj);
+  for (i = 0; caps && i < n; i++) {
+    caps[i].cap[sizeof(caps[i].cap) - 1] = '\0';
+    if (caps[i].status && gbHostCapsAdd(h, caps[i].cap)) {
+      gbHostCapsFree(h);
+      break;
+    }
+  }
+  if (i == n) {
+    h->capsKnown = true;
+  }
+  clnt_freeres(clnt, (xdrproc_t)xdr_blockResponse, (char *)&reply);
+}
+
+
+static void
 gbHostsFree(gbHosts *hs)
 {
   size_t i;
@@ -515,7 +599,9 @@ gbHostsFree(gbHosts *hs)
     return;
   }
   for (i = 0; i < hs->nhosts; i++) {
+    gbHostCapsFree(&hs->hosts[i]);
     GB_FREE(hs->hosts[i].blocks);
+    GB_FREE(hs->hosts[i].metrics);
   }
   GB_FREE(hs->hosts);
   hs->nhosts = 0;
@@ -570,6 +656,7 @@ gbHostsAddBlock(gbHosts *hs, const char *name, MetaInfo *info)
     GB_STRCPYSTATIC(b->meta, info->list[i]->status);
     b->exported = blockhostIsValid(info->list[i]->status);
     b->prio = info->prio_path[0] && !strcmp(info->prio_path, h->addr);
+    b->size = info->size;
     snprintf(b->alua, sizeof(b->alua), "-");
   }
 
@@ -818,6 +905,9 @@ gbHostQuery(void *data)
     h->daemon = GB_HOST_OLD_VERSION;
     snprintf(h->error, sizeof(h->error),
              "gluster-blockd is too old to report the host status");
+    if (h->wantCaps) {
+      gbHostQueryCaps(h, clnt);
+    }
     goto out;
   }
   if (stat != RPC_SUCCESS) {
@@ -837,6 +927,9 @@ gbHostQuery(void *data)
     }
   }
   clnt_freeres(clnt, (xdrproc_t)xdr_blockResponse, (char *)&reply);
+  if (h->wantCaps && h->daemon == GB_HOST_UP) {
+    gbHostQueryCaps(h, clnt);
+  }
 
  out:
   free(blocks);
@@ -1347,23 +1440,29 @@ block_hosts_cli_1_svc_st(blockHostsCli *blk, struct svc_req *rqstp)
     goto optfail;
   }
 
-  lkfd = glusterBlockCreateMetaLockFile(glfs, blk->volume, &errCode, &errMsg);
-  if (!lkfd) {
+  lkfd = glusterBlockOpenMetaLockFile(glfs, blk->volume, &errCode, &errMsg);
+  if (!lkfd && errCode != ENOENT) {
     LOG("mgmt", GB_LOG_ERROR, "%s %s", FAILED_CREATING_META, blk->volume);
     goto optfail;
   }
 
-  GB_METALOCK_RO_OR_GOTO(lkfd, blk->volume, errCode, errMsg, optfail);
+  if (lkfd) {
+    GB_METALOCK_RO_OR_GOTO(lkfd, blk->volume, errCode, errMsg, optfail);
 
-  gbHostsRead(glfs, blk->volume, &hs, &errCode, &errMsg);
-  for (i = 0; i < hs.nhosts; i++) {
-    blockHostStateGet(glfs, hs.hosts[i].addr, hs.hosts[i].state,
-                      sizeof(hs.hosts[i].state));
-  }
+    gbHostsRead(glfs, blk->volume, &hs, &errCode, &errMsg);
+    for (i = 0; i < hs.nhosts; i++) {
+      blockHostStateGet(glfs, hs.hosts[i].addr, hs.hosts[i].state,
+                        sizeof(hs.hosts[i].state));
+    }
 
-  GB_METAUNLOCK(lkfd, blk->volume, errCode, errMsg);
-  if (errCode) {
-    goto optfail;
+    GB_METAUNLOCK(lkfd, blk->volume, errCode, errMsg);
+    if (errCode) {
+      goto optfail;
+    }
+  } else {
+    /* the volume hosts no blocks: no hosts */
+    errCode = 0;
+    GB_FREE(errMsg);
   }
 
   if (blk->host[0]) {
@@ -1421,6 +1520,111 @@ block_hosts_cli_1_svc_st(blockHostsCli *blk, struct svc_req *rqstp)
 }
 
 
+/*
+ * 'version <volume>': add to @jo the version and the capabilities of every
+ * host of the volume (HOSTS) and the capabilities this daemon and all hosts
+ * that answer have (COMMON-CAPABILITIES). Hosts that do not answer are
+ * listed, they do not narrow the common capabilities.
+ */
+int
+blockVolumeHostsCaps(char *volume, json_object *jo, int *errCode,
+                     char **errMsg)
+{
+  struct glfs *glfs;
+  struct glfs_fd *lkfd = NULL;
+  gbHosts hs = {volume, 0, NULL};
+  json_object *jhosts, *jcommon;
+  bool *common = NULL;
+  size_t i, j, k;
+  int ret = -1;
+
+
+  glfs = glusterBlockVolumeInit(volume, errCode, errMsg);
+  if (!glfs) {
+    return -1;
+  }
+  lkfd = glusterBlockOpenMetaLockFile(glfs, volume, errCode, errMsg);
+  if (!lkfd && *errCode != ENOENT) {
+    return -1;
+  }
+  if (lkfd) {
+    GB_METALOCK_RO_OR_GOTO(lkfd, volume, *errCode, *errMsg, out);
+    gbHostsRead(glfs, volume, &hs, errCode, errMsg);
+    GB_METAUNLOCK(lkfd, volume, *errCode, *errMsg);
+    if (*errCode) {
+      goto out;
+    }
+  } else {
+    /* the volume hosts no blocks: no hosts, only this daemon */
+    *errCode = 0;
+    GB_FREE(*errMsg);
+  }
+
+  for (i = 0; i < hs.nhosts; i++) {
+    hs.hosts[i].wantCaps = true;
+  }
+  gbHostsQuery(&hs);
+
+  if (GB_ALLOC_N(common, GB_CAP_MAX) < 0) {
+    *errCode = ENOMEM;
+    goto out;
+  }
+  for (k = 0; k < GB_CAP_MAX; k++) {
+    common[k] = globalCapabilities[k].status;
+  }
+
+  jhosts = json_object_new_array();
+  for (i = 0; i < hs.nhosts; i++) {
+    gbHost *h = &hs.hosts[i];
+    json_object *jh = json_object_new_object();
+    json_object *jc = json_object_new_array();
+
+    json_object_object_add(jh, "HOST", GB_JSON_OBJ_TO_STR(h->addr));
+    json_object_object_add(jh, "DAEMON",
+                           GB_JSON_OBJ_TO_STR(gbHostDaemonLookup[h->daemon]));
+    json_object_object_add(jh, "VERSION", GB_JSON_OBJ_TO_STR(h->version));
+    for (j = 0; j < h->ncaps; j++) {
+      json_object_array_add(jc, GB_JSON_OBJ_TO_STR(h->caps[j]));
+    }
+    json_object_object_add(jh, "CAPABILITIES", jc);
+    json_object_object_add(jh, "ERROR", GB_JSON_OBJ_TO_STR(h->error));
+    json_object_array_add(jhosts, jh);
+
+    if (!h->capsKnown) {
+      continue;
+    }
+    for (k = 0; k < GB_CAP_MAX; k++) {
+      bool has = false;
+
+      for (j = 0; j < h->ncaps && !has; j++) {
+        has = !strcmp(h->caps[j], gbCapabilitiesLookup[k]);
+      }
+      common[k] = common[k] && has;
+    }
+  }
+
+  jcommon = json_object_new_array();
+  for (k = 0; k < GB_CAP_MAX; k++) {
+    if (common[k]) {
+      json_object_array_add(jcommon, GB_JSON_OBJ_TO_STR(gbCapabilitiesLookup[k]));
+    }
+  }
+  json_object_object_add(jo, "VOLUME", GB_JSON_OBJ_TO_STR(volume));
+  json_object_object_add(jo, "HOSTS", jhosts);
+  json_object_object_add(jo, "COMMON-CAPABILITIES", jcommon);
+  ret = 0;
+
+ out:
+  if (lkfd && glfs_close(lkfd) != 0) {
+    LOG("mgmt", GB_LOG_ERROR, "glfs_close(%s): on volume %s failed[%s]",
+        GB_TXLOCKFILE, volume, strerror(errno));
+  }
+  GB_FREE(common);
+  gbHostsFree(&hs);
+  return ret;
+}
+
+
 bool_t
 block_hosts_cli_1_svc(blockHostsCli *blk, blockResponse *reply,
                       struct svc_req *rqstp)
@@ -1429,4 +1633,755 @@ block_hosts_cli_1_svc(blockHostsCli *blk, blockResponse *reply,
 
   GB_RPC_CALL(hosts_cli, blk, reply, rqstp, ret);
   return ret;
+}
+
+
+/* ---------------------------------------------------------------------- */
+/* 'hosts <volume> [<host>] metrics': the metrics files of the hosts      */
+
+static void *
+gbHostMetricsQuery(void *data)
+{
+  gbHost *h = data;
+  blockHostStatus req = {{0},};
+  blockResponse reply = {0,};
+  struct sockaddr_in sin;
+  struct timeval tv = {GB_HOSTS_CALL_SEC, 0};
+  CLIENT *clnt = NULL;
+  enum clnt_stat stat;
+  char *blocks = NULL;
+  size_t i;
+  int fd;
+
+
+  fd = gbHostConnect(h->addr, &sin, h->error, sizeof(h->error));
+  if (fd < 0) {
+    h->daemon = GB_HOST_UNREACHABLE;
+    return NULL;
+  }
+  clnt = clnttcp_create(&sin, GLUSTER_BLOCK, GLUSTER_BLOCK_VERS, &fd, 0, 0);
+  if (!clnt) {
+    h->daemon = GB_HOST_UNREACHABLE;
+    snprintf(h->error, sizeof(h->error), "%s",
+             clnt_spcreateerror("client create failed"));
+    close(fd);
+    return NULL;
+  }
+  clnt_control(clnt, CLSET_TIMEOUT, (char *)&tv);
+
+  for (i = 0; i < h->nblocks; i++) {
+    if (gbAppend(&blocks, "%s %s\n", h->blocks[i].name,
+                 h->blocks[i].gbid) == -1) {
+      h->daemon = GB_HOST_ERROR;
+      snprintf(h->error, sizeof(h->error), "out of memory");
+      goto out;
+    }
+  }
+  GB_STRCPYSTATIC(req.volume, h->volume ? h->volume : "");
+  GB_STRCPYSTATIC(req.host, h->addr);
+  req.blocks = blocks ? blocks : (char *)"";
+
+  stat = block_host_metrics_1(&req, &reply, clnt);
+  if (stat == RPC_PROCUNAVAIL) {
+    h->daemon = GB_HOST_OLD_VERSION;
+    snprintf(h->error, sizeof(h->error),
+             "gluster-blockd is too old to report its metrics");
+    goto out;
+  }
+  if (stat != RPC_SUCCESS) {
+    h->daemon = GB_HOST_ERROR;
+    snprintf(h->error, sizeof(h->error), "%s",
+             clnt_sperror(clnt, "host metrics call failed"));
+    goto out;
+  }
+  if (reply.exit) {
+    h->daemon = GB_HOST_ERROR;
+    snprintf(h->error, sizeof(h->error), "%s",
+             reply.out ? reply.out : "host metrics failed");
+  } else {
+    h->daemon = GB_HOST_UP;
+    if (GB_STRDUP(h->metrics, reply.out ? reply.out : "") < 0) {
+      h->daemon = GB_HOST_ERROR;
+      snprintf(h->error, sizeof(h->error), "out of memory");
+    }
+  }
+  clnt_freeres(clnt, (xdrproc_t)xdr_blockResponse, (char *)&reply);
+
+ out:
+  free(blocks);
+  clnt_destroy(clnt);
+  close(fd);
+  return NULL;
+}
+
+
+/* one sample line "name{a="1",b="2"} value [timestamp]" as JSON, NULL if it is none */
+static json_object *
+gbPromSampleToJson(const char *line)
+{
+  json_object *js, *jl;
+  const char *p = line;
+  char name[256];
+  char key[128];
+  size_t n = 0;
+  double v;
+  char *end;
+
+
+  while (*p && *p != '{' && !isspace((unsigned char)*p) && n + 1 < sizeof(name)) {
+    name[n++] = *p++;
+  }
+  name[n] = '\0';
+  if (!n) {
+    return NULL;
+  }
+  jl = json_object_new_object();
+  if (*p == '{') {
+    p++;
+    while (*p && *p != '}') {
+      char *val = NULL;
+      size_t k = 0, o = 0, cap = 0;
+
+      while (*p && *p != '=' && k + 1 < sizeof(key)) {
+        key[k++] = *p++;
+      }
+      key[k] = '\0';
+      if (*p != '=' || p[1] != '"') {
+        json_object_put(jl);
+        return NULL;
+      }
+      p += 2;
+      cap = strlen(p) + 1;
+      if (!(val = malloc(cap))) {
+        json_object_put(jl);
+        return NULL;
+      }
+      while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) {
+          p++;
+          val[o++] = *p == 'n' ? '\n' : *p;
+        } else {
+          val[o++] = *p;
+        }
+        p++;
+      }
+      val[o] = '\0';
+      json_object_object_add(jl, key, json_object_new_string(val));
+      free(val);
+      if (*p != '"') {
+        json_object_put(jl);
+        return NULL;
+      }
+      p++;
+      if (*p == ',') {
+        p++;
+      }
+    }
+    if (*p == '}') {
+      p++;
+    }
+  }
+  v = strtod(p, &end);
+  if (end == p) {
+    json_object_put(jl);
+    return NULL;
+  }
+
+  js = json_object_new_object();
+  json_object_object_add(js, "NAME", json_object_new_string(name));
+  json_object_object_add(js, "LABELS", jl);
+  /* JSON has no NaN or Inf */
+  json_object_object_add(js, "VALUE", isfinite(v) ? json_object_new_double(v) : NULL);
+  return js;
+}
+
+
+static json_object *
+gbHostMetricsToJson(gbHost *h)
+{
+  json_object *jh = json_object_new_object();
+  json_object *jsrc = json_object_new_array();
+  json_object *jtypes = json_object_new_object();
+  json_object *jsamples = json_object_new_array();
+  char *text = NULL, *line, *save = NULL;
+
+
+  json_object_object_add(jh, "HOST", json_object_new_string(h->addr));
+  json_object_object_add(jh, "DAEMON",
+                         json_object_new_string(gbHostDaemonLookup[h->daemon]));
+  json_object_object_add(jh, "ERROR",
+                         h->error[0] ? json_object_new_string(h->error) : NULL);
+
+  if (h->metrics && GB_STRDUP(text, h->metrics) >= 0) {
+    for (line = strtok_r(text, "\n", &save); line;
+         line = strtok_r(NULL, "\n", &save)) {
+      char src[64], state[32], age[32];
+      int off = 0;
+
+      if (sscanf(line, "## SOURCE %63s %31s %31s %n", src, state, age, &off) == 3) {
+        json_object *js = json_object_new_object();
+        const char *path = off ? line + off : "-";
+        char *e;
+        long long a = strtoll(age, &e, 10);
+
+        json_object_object_add(js, "NAME", json_object_new_string(src));
+        json_object_object_add(js, "STATE", json_object_new_string(state));
+        json_object_object_add(js, "AGE-SEC", *e || e == age ? NULL : json_object_new_int64(a));
+        json_object_object_add(js, "PATH", strcmp(path, "-") ? json_object_new_string(path) : NULL);
+        json_object_array_add(jsrc, js);
+        continue;
+      }
+      if (!strncmp(line, "# TYPE ", 7)) {
+        char fam[256], type[32];
+
+        if (sscanf(line + 7, "%255s %31s", fam, type) == 2) {
+          json_object_object_add(jtypes, fam, json_object_new_string(type));
+        }
+        continue;
+      }
+      if (line[0] == '#') {
+        continue;
+      }
+      json_object *js = gbPromSampleToJson(line);
+      if (js) {
+        json_object_array_add(jsamples, js);
+      }
+    }
+    GB_FREE(text);
+  }
+  json_object_object_add(jh, "SOURCES", jsrc);
+  json_object_object_add(jh, "TYPES", jtypes);
+  json_object_object_add(jh, "SAMPLES", jsamples);
+  return jh;
+}
+
+
+static int
+gbHostMetricsFormat(blockHostsCli *blk, gbHosts *hs, gbHost *only,
+                    blockResponse *reply)
+{
+  size_t i;
+  int ret = 0;
+
+
+  if (blk->json_resp) {
+    json_object *jo = json_object_new_object();
+    json_object *ja = json_object_new_array();
+
+    json_object_object_add(jo, "VOLUME", json_object_new_string(blk->volume));
+    for (i = 0; i < hs->nhosts; i++) {
+      if (!only || only == &hs->hosts[i]) {
+        json_object_array_add(ja, gbHostMetricsToJson(&hs->hosts[i]));
+      }
+    }
+    json_object_object_add(jo, "HOSTS", ja);
+    json_object_object_add(jo, "RESULT", json_object_new_string("SUCCESS"));
+    ret = GB_ASPRINTF(&reply->out, "%s\n",
+                      json_object_to_json_string_ext(jo,
+                                     mapJsonFlagToJsonCstring(blk->json_resp)));
+    json_object_put(jo);
+    return ret == -1 ? -1 : 0;
+  }
+
+  for (i = 0; i < hs->nhosts && ret != -1; i++) {
+    gbHost *h = &hs->hosts[i];
+
+    if (only && only != h) {
+      continue;
+    }
+    ret = gbAppend(&reply->out, "%sHOST: %s\nDAEMON: %s\n%s%s%s%s",
+                   reply->out ? "\n" : "", h->addr,
+                   gbHostDaemonLookup[h->daemon],
+                   h->error[0] ? "ERROR: " : "", h->error,
+                   h->error[0] ? "\n" : "", h->metrics ? h->metrics : "");
+  }
+  if (ret != -1) {
+    ret = gbAppend(&reply->out, "RESULT: SUCCESS\n");
+  }
+  return ret == -1 ? -1 : 0;
+}
+
+
+static blockResponse *
+block_host_metrics_cli_1_svc_st(blockHostsCli *blk, struct svc_req *rqstp)
+{
+  blockResponse *reply = NULL;
+  struct glfs *glfs;
+  struct glfs_fd *lkfd = NULL;
+  gbHosts hs = {blk->volume, 0, NULL};
+  gbHost *only = NULL;
+  pthread_t *tid = NULL;
+  size_t i;
+  int errCode = 0;
+  char *errMsg = NULL;
+
+
+  LOG("mgmt", GB_LOG_INFO, "host metrics cli request, volume=%s host=%s",
+      blk->volume, blk->host[0] ? blk->host : "*");
+
+  if (GB_ALLOC(reply) < 0) {
+    return NULL;
+  }
+
+  glfs = glusterBlockVolumeInit(blk->volume, &errCode, &errMsg);
+  if (!glfs) {
+    goto optfail;
+  }
+  lkfd = glusterBlockOpenMetaLockFile(glfs, blk->volume, &errCode, &errMsg);
+  if (!lkfd && errCode != ENOENT) {
+    goto optfail;
+  }
+  if (lkfd) {
+    GB_METALOCK_RO_OR_GOTO(lkfd, blk->volume, errCode, errMsg, optfail);
+    gbHostsRead(glfs, blk->volume, &hs, &errCode, &errMsg);
+    GB_METAUNLOCK(lkfd, blk->volume, errCode, errMsg);
+    if (errCode) {
+      goto optfail;
+    }
+  } else {
+    errCode = 0;
+    GB_FREE(errMsg);
+  }
+
+  if (blk->host[0]) {
+    for (i = 0; i < hs.nhosts; i++) {
+      if (!strcmp(hs.hosts[i].addr, blk->host)) {
+        only = &hs.hosts[i];
+      }
+    }
+    if (!only) {
+      errCode = ENOENT;
+      GB_ASPRINTF(&errMsg, "host %s does not export block devices of "
+                  "volume %s", blk->host, blk->volume);
+      goto optfail;
+    }
+  }
+
+  /* the metadata is read, ask the hosts without the lock, in parallel */
+  if (only) {
+    gbHostMetricsQuery(only);
+  } else if (hs.nhosts && GB_ALLOC_N(tid, hs.nhosts) >= 0) {
+    for (i = 0; i < hs.nhosts; i++) {
+      pthread_create(&tid[i], NULL, gbHostMetricsQuery, &hs.hosts[i]);
+    }
+    for (i = 0; i < hs.nhosts; i++) {
+      pthread_join(tid[i], NULL);
+    }
+    GB_FREE(tid);
+  } else {
+    for (i = 0; i < hs.nhosts; i++) {
+      gbHostMetricsQuery(&hs.hosts[i]);
+    }
+  }
+
+  errCode = gbHostMetricsFormat(blk, &hs, only, reply) ? ENOMEM : 0;
+
+ optfail:
+  LOG("mgmt", ((!!errCode) ? GB_LOG_ERROR : GB_LOG_INFO),
+      "host metrics cli return %s, volume=%s", errCode ? "failure" : "success",
+      blk->volume);
+
+  if (lkfd && glfs_close(lkfd) != 0) {
+    LOG("mgmt", GB_LOG_ERROR, "glfs_close(%s): on volume %s failed[%s]",
+        GB_TXLOCKFILE, blk->volume, strerror(errno));
+  }
+  if (errCode) {
+    if (errCode < 0) {
+      errCode = GB_DEFAULT_ERRCODE;
+    }
+    GB_FREE(reply->out);
+    blockFormatErrorResponse(HOST_METRICS_SRV, blk->json_resp, errCode,
+                             errMsg ? errMsg : GB_DEFAULT_ERRMSG, reply);
+  }
+  reply->exit = errCode;
+
+  gbHostsFree(&hs);
+  GB_FREE(errMsg);
+  return reply;
+}
+
+
+bool_t
+block_host_metrics_cli_1_svc(blockHostsCli *blk, blockResponse *reply,
+                             struct svc_req *rqstp)
+{
+  int ret;
+
+  GB_RPC_CALL(host_metrics_cli, blk, reply, rqstp, ret);
+  return ret;
+}
+
+
+/* ---------------------------------------------------------------------- */
+/* metrics: the state of the volumes and blocks on this host              */
+
+typedef struct gbPeer {
+  char    addr[255];
+  char  **volumes;
+  size_t  nvolumes;
+} gbPeer;
+
+
+typedef struct gbLocalAddrs {
+  char   (*addr)[INET6_ADDRSTRLEN];
+  size_t   n;
+} gbLocalAddrs;
+
+
+static void
+gbLocalAddrsGet(gbLocalAddrs *la)
+{
+  struct ifaddrs *ifs = NULL, *i;
+  char buf[INET6_ADDRSTRLEN];
+  const void *a;
+
+
+  la->addr = NULL;
+  la->n = 0;
+  if (getifaddrs(&ifs)) {
+    return;
+  }
+  for (i = ifs; i; i = i->ifa_next) {
+    if (!i->ifa_addr) {
+      continue;
+    }
+    if (i->ifa_addr->sa_family == AF_INET) {
+      a = &((struct sockaddr_in *)i->ifa_addr)->sin_addr;
+    } else if (i->ifa_addr->sa_family == AF_INET6) {
+      a = &((struct sockaddr_in6 *)i->ifa_addr)->sin6_addr;
+    } else {
+      continue;
+    }
+    if (!inet_ntop(i->ifa_addr->sa_family, a, buf, sizeof(buf)) ||
+        GB_REALLOC_N(la->addr, la->n + 1) < 0) {
+      continue;
+    }
+    GB_STRCPYSTATIC(la->addr[la->n], buf);
+    la->n++;
+  }
+  freeifaddrs(ifs);
+}
+
+
+static bool
+gbLocalAddrsHas(gbLocalAddrs *la, const char *addr)
+{
+  size_t i;
+
+  for (i = 0; i < la->n; i++) {
+    if (!strcmp(la->addr[i], addr)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+
+static void
+gbPeerAdd(gbPeer **peers, size_t *n, const char *addr, const char *volume)
+{
+  gbPeer *p = NULL;
+  size_t i;
+
+
+  for (i = 0; i < *n; i++) {
+    if (!strcmp((*peers)[i].addr, addr)) {
+      p = &(*peers)[i];
+      break;
+    }
+  }
+  if (!p) {
+    if (GB_REALLOC_N(*peers, *n + 1) < 0) {
+      return;
+    }
+    p = &(*peers)[(*n)++];
+    memset(p, 0, sizeof(*p));
+    GB_STRCPYSTATIC(p->addr, addr);
+  }
+  if (GB_REALLOC_N(p->volumes, p->nvolumes + 1) < 0) {
+    return;
+  }
+  if (GB_STRDUP(p->volumes[p->nvolumes], volume) >= 0) {
+    p->nvolumes++;
+  }
+}
+
+
+/* "a,b,c" -> 3, "-" -> 0 */
+static size_t
+gbCountList(const char *s)
+{
+  size_t n = 1;
+
+  if (!s || !*s || !strcmp(s, "-")) {
+    return 0;
+  }
+  for (; *s; s++) {
+    n += *s == ',';
+  }
+  return n;
+}
+
+
+/* the blocks of @volume on this host (@h) into the metrics */
+static void
+gbMetricsVolume(const char *volume, struct glfs *glfs, gbHosts *hs, gbHost *h)
+{
+  char vol[300], blk[300], st[64], labels[1024];
+  char state[32] = {0};
+  size_t i, j, k, nprio = 0;
+
+
+  gbMetricsLabel(volume, vol, sizeof(vol));
+
+  blockHostStateGet(glfs, h->addr, state, sizeof(state));
+  snprintf(labels, sizeof(labels), "volume=\"%s\",state=\"%s\"", vol,
+           gbMetricsLabel(state[0] ? state : "NONE", st, sizeof(st)));
+  gbMetricSet(GB_M_HOST_MAINTENANCE, labels, 1);
+
+  snprintf(labels, sizeof(labels), "volume=\"%s\"", vol);
+  gbMetricSet(GB_M_BLOCKS, labels, h->nblocks);
+
+  for (i = 0; i < h->nblocks; i++) {
+    gbHostBlock *b = &h->blocks[i];
+    char *out = NULL;
+    char gbid[UUID_BUF_SIZE] = {0};
+    char alua[64] = "-";
+    char sessions[1024] = "-";
+    int backstore = 0, enabled = 0;
+    size_t tpg = 0, cmds = 0, rmb = 0, wmb = 0;
+    size_t ha = 0, failed = 0;
+
+    /* the hosts of the block as the metadata has them */
+    for (j = 0; j < hs->nhosts; j++) {
+      for (k = 0; k < hs->hosts[j].nblocks; k++) {
+        gbHostBlock *o = &hs->hosts[j].blocks[k];
+
+        if (strcmp(o->name, b->name)) {
+          continue;
+        }
+        ha += o->exported;
+        failed += strstr(o->meta, "FAIL") != NULL;
+      }
+    }
+
+    gbMetricsLabel(b->name, blk, sizeof(blk));
+    snprintf(labels, sizeof(labels), "volume=\"%s\",block=\"%s\",gbid=\"%s\","
+             "ha=\"%zu\"", vol, blk, b->gbid, ha);
+    gbMetricSet(GB_M_BLOCK_INFO, labels, 1);
+    snprintf(labels, sizeof(labels), "volume=\"%s\",block=\"%s\",state=\"%s\"",
+             vol, blk, gbMetricsLabel(b->meta, st, sizeof(st)));
+    gbMetricSet(GB_M_BLOCK_META_STATE, labels, 1);
+
+    snprintf(labels, sizeof(labels), "volume=\"%s\",block=\"%s\"", vol, blk);
+    gbMetricSet(GB_M_BLOCK_SIZE, labels, (double)b->size);
+    gbMetricSet(GB_M_BLOCK_HOSTS_FAILED, labels, failed);
+
+    /* what configfs of this host has: the same reading as 'hosts' */
+    if (!gbHostStatusBlock(h->addr, b->name, b->gbid, &out) && out &&
+        sscanf(out, "BLOCK %37s backstore=%d tpg=%zu enabled=%d alua=%63s "
+               "cmds=%zu rmb=%zu wmb=%zu sessions=%1023s", gbid, &backstore,
+               &tpg, &enabled, alua, &cmds, &rmb, &wmb, sessions) == 9) {
+      bool ao = !strcmp(alua, "ao");
+
+      nprio += ao;
+      gbMetricSet(GB_M_BLOCK_PRIO, labels, ao);
+      gbMetricSet(GB_M_BLOCK_TPG_ENABLED, labels, enabled);
+      gbMetricSet(GB_M_BLOCK_LOADED, labels, backstore);
+      gbMetricSet(GB_M_BLOCK_SESSIONS, labels, gbCountList(sessions));
+    }
+    free(out);
+  }
+
+  snprintf(labels, sizeof(labels), "volume=\"%s\"", vol);
+  gbMetricSet(GB_M_PRIO_PATHS, labels, nprio);
+}
+
+
+static void
+gbMetricsService(const char *service, const char *check)
+{
+  char labels[96];
+
+  snprintf(labels, sizeof(labels), "service=\"%s\"", service);
+  gbMetricSet(GB_M_SERVICE_UP, labels, gbRunner((char *)check) == 0);
+}
+
+
+/*
+ * The volumes the collector looks at, with their own glfs objects kept from
+ * one collection to the next: the cached ones are released by the LRU and
+ * a new one takes seconds. A volume without blocks is looked at again
+ * after 4 collections (4 minutes by default).
+ */
+# define  GB_MC_RECHECK_SEC  (4 * gbMetricsMetaInterval())
+
+typedef struct gbMcVolume {
+  char         name[256];
+  struct glfs *glfs;
+  bool         hosting;
+  time_t       checked;
+  bool         started;
+} gbMcVolume;
+
+static gbMcVolume *gbMcVolumes;
+static size_t gbMcCount;
+
+
+static gbMcVolume *
+gbMcVolumeGet(const char *name)
+{
+  size_t i;
+
+  for (i = 0; i < gbMcCount; i++) {
+    if (!strcmp(gbMcVolumes[i].name, name)) {
+      return &gbMcVolumes[i];
+    }
+  }
+  if (GB_REALLOC_N(gbMcVolumes, gbMcCount + 1) < 0) {
+    return NULL;
+  }
+  memset(&gbMcVolumes[gbMcCount], 0, sizeof(gbMcVolume));
+  GB_STRCPYSTATIC(gbMcVolumes[gbMcCount].name, name);
+  return &gbMcVolumes[gbMcCount++];
+}
+
+
+/* the glfs object of a volume with blocks, NULL when it has none (yet) */
+static struct glfs *
+gbMcVolumeOpen(gbMcVolume *v)
+{
+  struct glfs_fd *dfd;
+  int errCode = 0;
+  char *errMsg = NULL;
+  time_t now = time(NULL);
+
+
+  if (v->glfs) {
+    return v->glfs;
+  }
+  if (!v->hosting && v->checked && now - v->checked < GB_MC_RECHECK_SEC) {
+    return NULL;
+  }
+  v->checked = now;
+  v->glfs = glusterBlockVolumeInitPrivate(v->name, &errCode, &errMsg);
+  GB_FREE(errMsg);
+  if (!v->glfs) {
+    return NULL;
+  }
+  dfd = glfs_opendir(v->glfs, GB_METADIR);
+  v->hosting = dfd != NULL;
+  if (dfd) {
+    glfs_closedir(dfd);
+    return v->glfs;
+  }
+  glfs_fini(v->glfs);          /* no blocks, do not keep a client for it */
+  v->glfs = NULL;
+  return NULL;
+}
+
+
+static void
+gbMcVolumeClose(gbMcVolume *v)
+{
+  if (v->glfs) {
+    glfs_fini(v->glfs);
+    v->glfs = NULL;
+  }
+  v->hosting = false;
+  v->checked = 0;
+}
+
+
+void
+blockMetricsCollect(void)
+{
+  gbLocalAddrs la;
+  gbPeer *peers = NULL;
+  size_t npeers = 0;
+  char **volumes = NULL;
+  size_t nvolumes = 0;
+  size_t i, j;
+
+
+  gbMetricsService("tcmu-runner", GB_TCMU_RUNNING_CHECK);
+  gbMetricsService("gluster-block-target", GB_TARGET_ACTIVE_CHECK " 2> " DEVNULLPATH);
+  gbMetricsService("rpcbind", "pgrep -x rpcbind > " DEVNULLPATH);
+  gbMetricsService("glusterd", "pgrep -x glusterd > " DEVNULLPATH);
+
+  if (blockVolumesStarted(&volumes, &nvolumes)) {
+    return;
+  }
+  gbLocalAddrsGet(&la);
+
+  /* volumes that are gone or stopped: let their clients go */
+  for (i = 0; i < gbMcCount; i++) {
+    gbMcVolumes[i].started = false;
+    for (j = 0; j < nvolumes; j++) {
+      gbMcVolumes[i].started |= !strcmp(gbMcVolumes[i].name, volumes[j]);
+    }
+    if (!gbMcVolumes[i].started) {
+      gbMcVolumeClose(&gbMcVolumes[i]);
+    }
+  }
+
+  for (i = 0; i < nvolumes && !gbMetricsStopping(); i++) {
+    gbMcVolume *v = gbMcVolumeGet(volumes[i]);
+    struct glfs *glfs;
+    gbHosts hs = {0};
+    gbHost *me = NULL;
+    int errCode = 0;
+    char *errMsg = NULL;
+
+    if (!v || !(glfs = gbMcVolumeOpen(v))) {
+      continue;
+    }
+
+    hs.volume = volumes[i];
+    if (!gbHostsRead(glfs, volumes[i], &hs, &errCode, &errMsg)) {
+      for (j = 0; j < hs.nhosts; j++) {
+        if (!me && gbLocalAddrsHas(&la, hs.hosts[j].addr)) {
+          me = &hs.hosts[j];
+        }
+      }
+      if (me) {
+        gbMetricsVolume(volumes[i], glfs, &hs, me);
+        for (j = 0; j < hs.nhosts; j++) {
+          if (&hs.hosts[j] != me) {
+            gbPeerAdd(&peers, &npeers, hs.hosts[j].addr, volumes[i]);
+          }
+        }
+      }
+    } else {
+      gbMetricsMetaError(volumes[i], "read");
+      gbMcVolumeClose(v);      /* a new client next time */
+    }
+    GB_FREE(errMsg);
+    gbHostsFree(&hs);
+  }
+
+  /* each other host once, 3 s at most when it does not answer */
+  for (i = 0; i < npeers; i++) {
+    char err[256];
+    char peer[300], vol[300], labels[640];
+    int up = gbMetricsStopping() ? -1 : blockHostReachable(peers[i].addr, err, sizeof(err));
+
+    gbMetricsLabel(peers[i].addr, peer, sizeof(peer));
+    for (j = 0; j < peers[i].nvolumes; j++) {
+      snprintf(labels, sizeof(labels), "volume=\"%s\",peer=\"%s\"",
+               gbMetricsLabel(peers[i].volumes[j], vol, sizeof(vol)), peer);
+      if (up >= 0) {
+        gbMetricSet(GB_M_PEER_UP, labels, up);
+      }
+      GB_FREE(peers[i].volumes[j]);
+    }
+    GB_FREE(peers[i].volumes);
+  }
+  GB_FREE(peers);
+
+  for (i = 0; i < nvolumes; i++) {
+    GB_FREE(volumes[i]);
+  }
+  GB_FREE(volumes);
+  GB_FREE(la.addr);
 }

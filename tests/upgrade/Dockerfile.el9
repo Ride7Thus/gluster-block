@@ -1,0 +1,20 @@
+# Rocky 9 with systemd for the package upgrade test (packages.sh): glusterd,
+# rpcbind, and stand-ins of tcmu-runner, targetcli, targetctl and configfs
+# that log what is done to them. Built on the image of the functional tests
+# (glusterfs, the build dependencies: the RPMs are built there too).
+FROM gluster-block-functional
+
+RUN dnf install -y systemd rpm-build selinux-policy-devel && dnf clean all
+
+COPY tests/functional/targetcli-stub.py /usr/bin/targetcli
+COPY tests/upgrade/stubs/tcmu-runner tests/upgrade/stubs/targetctl /usr/bin/
+COPY tests/upgrade/stubs/tcmu-runner.service tests/upgrade/stubs/sys-kernel-config.mount \
+     /etc/systemd/system/
+COPY tests/upgrade/check-upgrade.sh /usr/local/bin/check-upgrade.sh
+RUN chmod 0755 /usr/bin/targetcli /usr/bin/tcmu-runner /usr/bin/targetctl \
+        /usr/local/bin/check-upgrade.sh \
+ && mkdir -p /usr/local/libexec/stub /var/log/gluster-block \
+ && cp /usr/bin/sleep /usr/local/libexec/stub/tcmu-runner \
+ && systemctl enable rpcbind glusterd tcmu-runner
+
+CMD ["/sbin/init"]

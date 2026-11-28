@@ -1,0 +1,8 @@
+# LeakSanitizer suppressions of the functional tests (setup.sh).
+# Only what libraries keep for the whole process belongs here, never a
+# leak of gluster-block-apid itself.
+
+# GnuTLS and nettle initialise global state at load time
+leak:gnutls_global_init
+leak:_gnutls_global_init
+leak:p11_kit

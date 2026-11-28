@@ -1,0 +1,250 @@
+/* Copyright (c) 2026 gluster-block contributors, GPL-2.0-only OR LGPL-3.0-or-later */
+
+html, body, #app {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+}
+
+.gb-mono {
+    font-family: var(--pf-v5-global--FontFamily--monospace);
+    font-size: var(--pf-v5-global--FontSize--sm);
+}
+
+.gb-problems {
+    margin: 0;
+    padding-inline-start: 1.2em;
+}
+
+/* texts of the daemon keep their lines */
+.gb-pre {
+    white-space: pre-wrap;
+}
+
+/* a size: number and unit side by side */
+.gb-size-input {
+    display: flex;
+    gap: var(--pf-v5-global--spacer--sm);
+}
+
+.gb-size-input .gb-size-unit {
+    flex: 0 0 7em;
+}
+
+/* the fields of "More options" keep the spacing of the form */
+.gb-more .pf-v5-c-expandable-section__content {
+    display: grid;
+    gap: var(--pf-v5-c-form--GridGap);
+}
+
+/* a block with a row per host: lines between the blocks only */
+.gb-matrix tbody.gb-block-group > tr:not(:last-child) {
+    border-block-end-color: transparent;
+}
+
+.gb-matrix .gb-block-name {
+    vertical-align: middle;
+    font-weight: var(--pf-v5-global--FontWeight--bold);
+}
+
+.gb-matrix .gb-block-actions {
+    vertical-align: middle;
+}
+
+/* the next hosts of a block start the row: no first-cell padding for them */
+.gb-matrix tbody.gb-block-group > tr:not(:first-child) > td.gb-host-cell {
+    padding-inline-start: var(--pf-v5-global--spacer--sm);
+}
+
+.gb-matrix .pf-v5-c-label {
+    cursor: default;
+}
+
+.gb-matrix button.pf-v5-c-label__content {
+    cursor: pointer;
+}
+
+/* the tabs of a volume and the menu of their views */
+.gb-volume-tabs {
+    position: relative;
+}
+
+.gb-tab-caret {
+    margin-inline-start: var(--pf-v5-global--spacer--xs);
+    font-size: 0.75em;
+    vertical-align: middle;
+}
+
+.gb-tab-menu {
+    position: absolute;
+    top: 100%;
+    z-index: var(--pf-v5-global--ZIndex--sm, 200);
+    min-width: 12em;
+}
+
+/* metrics: the host to show, the state of its files */
+.gb-metrics-bar {
+    gap: var(--pf-v5-global--spacer--md);
+}
+
+.gb-metrics-bar .gb-host-select {
+    width: auto;
+    min-width: 14em;
+}
+
+/* a column header that switches the format of its cells */
+.gb-th-toggle,
+.gb-th-toggle.pf-v5-c-button {
+    font-weight: var(--pf-v5-global--FontWeight--bold);
+    font-size: inherit;
+    --pf-v5-c-button--m-plain--Color: var(--pf-v5-global--Color--100);
+    color: var(--pf-v5-global--Color--100);
+}
+
+/* I/O charts (charts.jsx): read, written and commands, slots 1, 2 and 3 of
+ * the validated categorical palette, stepped for the dark surface. Below 3:1
+ * on the light surface: the values are in the tooltips and in the text
+ * format of the columns. */
+.gb-io {
+    --gb-read: #257de0;
+    --gb-write: #f47230;
+    --gb-cmds: #00b894;
+}
+
+.pf-v5-theme-dark .gb-io {
+    --gb-read: #338ced;
+    --gb-write: #e76624;
+    --gb-cmds: #00a888;
+}
+
+.gb-read { background: var(--gb-read); }
+.gb-write { background: var(--gb-write); }
+.gb-cmds { background: var(--gb-cmds); }
+.gb-line-cmds { stroke: var(--gb-cmds); }
+.gb-col-cmds { fill: var(--gb-cmds); }
+
+/* square at the baseline, 4px round at the data end; nothing for zero */
+.gb-bar {
+    display: block;
+    height: 6px;
+    border-radius: 0 4px 4px 0;
+}
+
+.gb-iobars {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 8rem;
+    padding: 2px 0;
+}
+
+.gb-io-legend {
+    display: inline-flex;
+    gap: var(--pf-v5-global--spacer--md);
+    color: var(--pf-v5-global--Color--200);
+    font-size: var(--pf-v5-global--FontSize--sm);
+}
+
+.gb-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-inline-end: 4px;
+    vertical-align: baseline;
+}
+
+.gb-pathio {
+    max-width: 48rem;
+    margin-block-end: var(--pf-v5-global--spacer--md);
+}
+
+.gb-pathio-head {
+    display: flex;
+    gap: var(--pf-v5-global--spacer--lg);
+    align-items: baseline;
+    margin-block-end: var(--pf-v5-global--spacer--sm);
+}
+
+/* column chart of the paths (PathIoChart) */
+.gb-colchart {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.gb-col-read { fill: var(--gb-read); }
+.gb-col-write { fill: var(--gb-write); }
+
+/* small throughput chart of a table row (Sparkline) */
+.gb-spark {
+    display: block;
+    overflow: visible;
+}
+
+.gb-spark .gb-line {
+    stroke-width: 1.5;
+}
+
+/* throughput over time (ThroughputChart): 2px lines over a light wash */
+.gb-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.gb-line-read { stroke: var(--gb-read); }
+.gb-line-write { stroke: var(--gb-write); }
+
+.gb-area { stroke: none; }
+.gb-area-read { fill: var(--gb-read); opacity: 0.12; }
+.gb-area-write { fill: var(--gb-write); opacity: 0.12; }
+
+.gb-crosshair {
+    stroke: var(--pf-v5-global--BorderColor--200);
+    stroke-width: 1;
+}
+
+/* the dots ride on a ring of the surface colour */
+.gb-dot {
+    stroke: var(--pf-v5-global--BackgroundColor--100);
+    stroke-width: 2;
+}
+
+.gb-tip {
+    fill: var(--pf-v5-global--BackgroundColor--100);
+    stroke: var(--pf-v5-global--BorderColor--100);
+}
+
+.gb-tip-text {
+    fill: var(--pf-v5-global--Color--100);
+    font-size: 12px;
+}
+
+.gb-grid {
+    stroke: var(--pf-v5-global--BorderColor--100);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+
+.gb-baseline {
+    stroke: var(--pf-v5-global--BorderColor--200);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+
+.gb-axis,
+.gb-value {
+    fill: var(--pf-v5-global--Color--200);
+    font-size: 11px;
+}
+
+.gb-host {
+    fill: var(--pf-v5-global--Color--100);
+    font-family: var(--pf-v5-global--FontFamily--monospace);
+    font-size: 12px;
+}
