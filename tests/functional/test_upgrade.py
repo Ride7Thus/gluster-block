@@ -10,7 +10,7 @@
 """Upgrade of gluster-blockd on volumes in use, from the last two releases.
 
 What an upgrade promises within the major version (the 5 of 0.5.N, see
-cockpit/PLAN.md section 10 and README "Upgrades"):
+README "Upgrades"):
 
   1. the IQN of every block stays,
   2. the LIO configuration stays (configfs of every host),
@@ -47,11 +47,13 @@ MIB = 1 << 20
 
 
 def release_tags():
-    """the last two release tags, or GB_TEST_UPGRADE_FROM"""
+    """the last two release tags before this build (a tag on HEAD is this
+    build), or GB_TEST_UPGRADE_FROM"""
     want = os.environ.get("GB_TEST_UPGRADE_FROM")
     if want is not None:
         return want.split()
-    out = subprocess.run(["git", "-c", "safe.directory=*", "-C", SRC, "tag", "--list", "v*"],
+    out = subprocess.run(["git", "-c", "safe.directory=*", "-C", SRC, "tag", "--list", "v*",
+                          "--no-contains", "HEAD"],
                          stdout=subprocess.PIPE, universal_newlines=True).stdout.split()
     tags = [t for t in out if re.match(r"^v\d+\.\d+\.\d+$", t)]
     tags.sort(key=lambda t: tuple(int(x) for x in t[1:].split(".")))

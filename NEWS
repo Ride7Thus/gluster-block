@@ -1,3 +1,85 @@
+gluster-block release 0.5.52
+============================
+
+The patch number counts the problems solved since 0.5.1 (51).
+Remote management: the HTTP API gluster-block-apid (new package
+gluster-block-api) and the Cockpit plugin cockpit-gluster-block, both EL
+only for now; Prometheus metrics of gluster-blockd. Upgrades from 0.5.27
+and 0.5.33 keep the IQNs, the LIO configuration, tcmu-runner and
+gluster-block-target as they are (README "Upgrades"). Hosts of 0.5.33 work
+in a cluster with this version, without host metrics; the Cockpit plugin
+shows hosts of older versions but does not manage them.
+
+Features:
+---------
+33. gluster-block-apid: HTTP API v1 (docs/api/openapi.yaml) on the
+    root-only unix socket /run/gluster-block/api.sock, a bridge to the
+    local gluster-blockd: version and features, volumes, blocks, hosts,
+    operations with their progress; refuses an older gluster-blockd
+    with 503 daemon_incompatible.
+34. API changes: create, resize, auth, prio path, delete, rebalance and
+    maintenance; long operations answer 202 with the operation, what
+    gluster-blockd asks to confirm answers 409 confirm_required; create
+    and delete are idempotent.
+35. TCP listener of the API (GB_API_LISTEN, off by default): TLS 1.2+,
+    client certificates (GB_API_TLS_CA) or bearer tokens with the role
+    read or admin ('gluster-block-apid --new-token'), every change in
+    an AUDIT log and in cmd_history.log.
+36. 'gluster-block volumes': the gluster volumes with type, status,
+    size, free space, bricks and their number of block devices.
+37. 'gluster-block version [<volname>]': the version, cli RPC revision
+    and capabilities of gluster-blockd, with a volume those of every
+    host and the ones they all share.
+38. info --json has SIZE-BYTES, PRIO-PATH, RING-BUFFER-MB, BLOCK-SIZE,
+    IO-TIMEOUT-SEC, PREALLOC, ENTRY and HOST-STATES.
+39. delete runs in background like create (RESULT: IN-PROGRESS, status,
+    --wait).
+40. Prometheus metrics of gluster-blockd (GB_METRICS_FILE, the textfile
+    collector of node_exporter): requests, calls to other hosts, long
+    operations, targetcli, the metadata lock, the blocks this host
+    exports, their prio paths and the services of the host.
+    extras/monitoring/: alert rules, a Prometheus example and a Grafana
+    dashboard; docs/monitoring.md.
+41. 'gluster-block hosts <volname> [<host>] metrics': the metrics files of
+    tcmu-runner, gluster-blockd and LIO of every host for the blocks of
+    the volume (capability host_metrics).
+42. cockpit-gluster-block: the gluster volumes, the block devices of a
+    volume with their paths, initiators and throughput, the hosts and
+    the operations; English and Russian.
+43. Cockpit: create, resize and delete block devices with progress.
+44. Cockpit: prio paths per host, moving a prio path, rebalance with its
+    plan, host maintenance start and stop.
+45. Cockpit: metrics of every host and block (IOPS, throughput, p99
+    latency, I/O errors, lock and recovery).
+
+Fixes:
+------
+46. list, info, hosts, genconfig, delete, modify, reload, replace and the
+    host commands created the metadata directory and lock file on any
+    volume they were asked about, which then looked like a block hosting
+    volume; only create makes them now.
+47. genconfig closed the lock file of a volume twice on an error.
+48. a change refused because a host of the block lacks a capability
+    failed with an unexplained -1; now ENOTSUP (409 not_supported in the
+    API), before anything changed.
+
+Tests:
+------
+49. make check compares rpc/rpcl/block.x with the block.x of every
+    release (tests/compat/rpc): changed procedures or types break mixed
+    clusters during an upgrade.
+50. tests/functional: a test cluster in a container (glusterd, three
+    hosts in network namespaces, configfs without LIO) checks every API
+    answer against openapi.yaml, the daemon JSON, odd input and fuzzing
+    with ASan and UBSan, metrics, and a cluster mixed with 0.5.33 and
+    0.5.27 hosts.
+51. upgrade regression: a rolling upgrade of a cluster from the last two
+    releases and an upgrade of their RPM (Rocky 9) and deb (Debian 12)
+    packages, on running blocks; IQNs, LIO, metadata, tcmu-runner and
+    gluster-block-target must stay as they are. A change that cannot
+    keep them is released as 0.6.0.
+
+
 gluster-block release 0.5.33
 ============================
 

@@ -576,11 +576,11 @@ every host of the volume and the capabilities all hosts that answer share. A
 host that does not answer is listed, it does not narrow the common ones.
 <pre>
 <b># gluster-block version hosting-volume</b>
-VERSION: 0.5.34
-CLI-RPC-REV: 17
-CAPABILITIES: create create_ha create_prealloc create_auth delete ... host_maintenance
-HOST: 192.168.1.11 up 0.5.34
-HOST: 192.168.1.12 up 0.5.34
+VERSION: 0.5.52
+CLI-RPC-REV: 18
+CAPABILITIES: create create_ha create_prealloc create_auth delete ... host_maintenance host_metrics
+HOST: 192.168.1.11 up 0.5.52
+HOST: 192.168.1.12 up 0.5.52
 HOST: 192.168.1.13 up 0.5.33
 COMMON-CAPABILITIES: create create_ha create_prealloc ... host_maintenance
 </pre>
@@ -703,16 +703,23 @@ operation with its progress. Block devices are created, resized and deleted
 there: the dialogs check the input, ask what gluster-blockd asks to confirm
 (a thin block on a dispersed volume), need a check box to shrink and the
 name typed to delete, and show the progress of the operation; while one
-runs on the volume the others wait. The prio paths tab is a matrix of
-blocks and hosts with the ALUA state of every path as configfs has it (a
-prio path the metadata disagrees on is marked) and the prio paths per host:
-a click on a path makes it the prio path, rebalance shows its plan before it
-moves anything. A host goes into maintenance and back from the hosts tab;
-what gluster-blockd refuses is shown with its reason, force asks first.
-The metrics tab shows, per host, what tcmu-runner reports about each block
-(IOPS, throughput, p99 latency, commands in flight, I/O errors, lock,
-recovery) with charts since the page was opened, and the state of
-gluster-blockd. Actions that a host of the volume does not support are not offered. It
+runs on the volume the others wait. The tabs "Block devices" and "Hosts"
+open a menu of their views:
+
+- Block devices / Devices: the blocks with their paths and actions;
+- Block devices / Metrics: per host what tcmu-runner reports about each
+  block (IOPS, throughput, p99 latency, commands in flight, I/O errors,
+  lock, recovery) with charts while the page is open, and the state of
+  gluster-blockd;
+- Hosts / Hosts: the hosts, maintenance start and stop; what gluster-blockd
+  refuses is shown with its reason, force asks first;
+- Hosts / Prio paths: the blocks grouped by the hosts they are on, with the
+  ALUA state of every path as configfs has it (a prio path the metadata
+  disagrees on is marked) and the prio paths per host; a click on a path
+  makes it the prio path, rebalance shows its plan before it moves
+  anything.
+
+Actions that a host of the volume does not support are not offered. It
 talks to gluster-block-apid on the node through the Cockpit bridge as
 superuser (administrative access).
 <pre>

@@ -203,7 +203,7 @@ export function MetricsTab({ volume }) {
             {!data && !loading && error && <ErrorState error={error} />}
             {data?.daemon === "old-version" &&
                 <Alert isInline variant="info" title={format(_("gluster-blockd on $0 is too old for metrics"), host)}>
-                    {_("It reports them from version 0.5.34 on.")}
+                    {_("It reports them from version 0.5.52 on.")}
                 </Alert>}
             {data && data.daemon !== "up" && data.daemon !== "old-version" &&
                 <Alert isInline variant="danger" title={format(_("$0 does not answer"), host)}>{data.error}</Alert>}

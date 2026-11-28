@@ -12,7 +12,7 @@ gluster-block - Gluster Block Storage Console Manager (command line utility)
 [\fBtimeout <seconds>\fR]
 [\fB--wait\fR]
 [\fB--yes\fR]
-<\fBcreate|list|info|status|delete|modify|replace|genconfig\fR>
+<\fBcreate|list|info|status|hosts|volumes|version|delete|modify|replace|reload|genconfig\fR>
 <\fBvolname\fR[\fB/blockname\fR]>
 [\fB<args>\fR]
 [\fB--json*\fR]
@@ -24,7 +24,7 @@ The Gluster Block Storage Console Manager(\fBgluster-block\fR) is a CLI utility,
 
 Note that the gluster-blockd daemon is responsible for block management, hence the daemon must be running on all servers.
 
-\fBcreate\fR and \fBmodify ... size\fR may take long, e.g. preallocating a large block on a dispersed volume. They return as soon as the request is validated and accepted, with \fBRESULT: IN-PROGRESS\fR and an \fBOPERATION-ID\fR, and finish in background. While such an operation runs, other modifying commands on the same volume fail at once with EBUSY, read only commands (\fBlist\fR, \fBinfo\fR, \fBstatus\fR, \fBgenconfig\fR) keep working. Use \fBstatus\fR to track the operation, or \fB--wait\fR to wait for its result.
+\fBcreate\fR, \fBdelete\fR, \fBmodify ... size\fR, \fBhosts ... rebalance\fR and \fBhosts ... maintenance\fR may take long, e.g. preallocating a large block on a dispersed volume. They return as soon as the request is validated and accepted, with \fBRESULT: IN-PROGRESS\fR and an \fBOPERATION-ID\fR, and finish in background. While such an operation runs, other modifying commands on the same volume fail at once with EBUSY, read only commands (\fBlist\fR, \fBinfo\fR, \fBstatus\fR, \fBhosts\fR, \fBgenconfig\fR) keep working. Use \fBstatus\fR to track the operation, or \fB--wait\fR to wait for its result.
 .PP
 
 
@@ -84,22 +84,67 @@ print the result of that operation, as the command itself would have printed it,
 .PP
 
 .SS
-\fBdelete\fR <VOLNAME/BLOCKNAME> [unlink-storage <yes|no>] [force]
-delete block device.
-.TP
-[unlink-storage <yes|no>]
-unlink the backend file from gluster volume (default: yes)
+\fBhosts\fR <VOLNAME> [<HOST>]
+state of the hosts that export the block devices of the volume, read from configfs of every host: gluster-blockd, tcmu-runner, loaded blocks, enabled TPGs, prio paths, logged in initiators and problems. A host that does not answer is reported after 3 seconds. With <HOST> the state of each block on that host.
 .PP
 
 .SS
-\fBmodify\fR <VOLNAME/BLOCKNAME> [<auth enable|disable>] [size <size> [force]]
+\fBhosts\fR <VOLNAME> [<HOST>] \fBmetrics\fR
+the metrics files of the hosts (tcmu-runner, gluster-blockd, LIO) for the blocks of the volume, in the Prometheus text format; with \fB--json*\fR the samples parsed. A host with an older gluster-blockd is reported as old-version.
+.PP
+
+.SS
+\fBhosts\fR <VOLNAME> \fBrebalance\fR [dry-run]
+spread the prio (active/optimized ALUA) paths of the volume evenly over the hosts that answer, moving them off hosts that do not first. Runs in background.
+.TP
+[dry-run]
+only show the moves.
+.PP
+
+.SS
+\fBhosts\fR <VOLNAME> <HOST> \fBmaintenance start\fR [force]
+take the host out of service for the volume: move its prio paths away, wait until the initiators do no more I/O through its LUNs, disable its TPGs (kept over a reboot). Refused when a block would lose its last working path or the host does not answer, unless force; force asks for a confirmation that lists what it skips. Runs in background.
+.PP
+
+.SS
+\fBhosts\fR <VOLNAME> <HOST> \fBmaintenance stop\fR [force] [rebalance]
+bring the host back: sync its ALUA groups, enable its TPGs. Runs in background.
+.TP
+[rebalance]
+spread the prio paths of the volume again afterwards
+.TP
+[force]
+skip the check that tcmu-runner runs on the host
+.PP
+
+.SS
+\fBvolumes\fR
+gluster volumes of the cluster: type, status, size, free space, bricks and the number of block devices of the volumes that host them.
+.PP
+
+.SS
+\fBdelete\fR <VOLNAME/BLOCKNAME> [unlink-storage <yes|no>] [force]
+delete block device. Runs in background.
+.TP
+[unlink-storage <yes|no>]
+unlink the backend file from gluster volume (default: yes)
+.TP
+[force]
+delete even when hosts of the block do not answer
+.PP
+
+.SS
+\fBmodify\fR <VOLNAME/BLOCKNAME> [<auth enable|disable>] [size <size> [force]] [prio-path <host> [force]]
 modify block device.
 .TP
 [<auth enable|disable>]
 modify authentication on the device
 .TP
 [size <size> [force]]
-modify size of the device
+modify size of the device, in background; force allows shrinking
+.TP
+[prio-path <host> [force]]
+move the active/optimized ALUA path of the block to <host> on all its hosts; force skips hosts that do not answer
 .PP
 
 .SS
@@ -126,8 +171,8 @@ show help message and exit.
 .PP
 
 .SS
-.BR version
-show version info and exit.
+\fBversion\fR [<VOLNAME>]
+alone the version of the cli. With \fB--json*\fR or a volume the version, cli RPC revision (CLI-RPC-REV) and capabilities of gluster-blockd; with a volume also those of every host of the volume and the capabilities all hosts that answer share.
 .PP
 
 .SH COMMON CLI OPTIONS
@@ -138,7 +183,7 @@ it is the time in seconds that cli can wait for daemon to respond (default: 300)
 
 .SS
 [\fB--wait\fR]
-wait until a background create or modify size finishes and print its result, as synchronous commands do. The \fBtimeout\fR does not limit the operation itself. Setting the environment variable GB_CLI_WAIT=yes has the same effect.
+wait until a background create, delete, modify size, rebalance or maintenance finishes and print its result, as synchronous commands do. The \fBtimeout\fR does not limit the operation itself. Setting the environment variable GB_CLI_WAIT=yes has the same effect.
 .PP
 
 .SS
@@ -218,6 +263,28 @@ To delete a block device
 
 To delete a block device, but let backend file persist in blockVol(for later use)
 .B # gluster-block delete blockVol/sampleBlock unlink-storage no
+
+To move the active/optimized path of a block device to ${HOST2}
+.B # gluster-block modify blockVol/sampleBlock prio-path ${HOST2}
+
+To see the state of the hosts of a volume, and of the blocks on one host
+.B # gluster-block hosts blockVol
+.B # gluster-block hosts blockVol ${HOST1}
+
+To read the metrics of the blocks of a volume on every host
+.B # gluster-block hosts blockVol metrics
+
+To spread the prio paths of a volume evenly, first showing the moves
+.B # gluster-block hosts blockVol rebalance dry-run
+.B # gluster-block --wait hosts blockVol rebalance
+
+To take ${HOST1} out of service for a volume and bring it back
+.B # gluster-block --wait hosts blockVol ${HOST1} maintenance start
+.B # gluster-block --wait hosts blockVol ${HOST1} maintenance stop rebalance
+
+To list the gluster volumes and the versions and capabilities of the hosts of one
+.B # gluster-block volumes
+.B # gluster-block version blockVol
 
 To replace a block device from ${NODE1} to ${NODE2}
 .B # gluster-block replace blockVol/sampleBlock ${NODE1} ${NODE2}

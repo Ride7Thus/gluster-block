@@ -39,13 +39,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      # the last two releases before this tree (those of the upgrade tests)
+      - name: Release tags
+        id: tags
+        run: echo "tags=$(git tag --list 'v*' --no-contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -2 | xargs | tr ' ' -)" >> "$GITHUB_OUTPUT"
+
       # gluster-blockd and the cli of the older releases of the mixed cluster
       # and of the upgrade test, built from their tags once (setup.sh build_old)
       - name: Cache the older releases
         uses: actions/cache@v4
         with:
           path: build/functional/old
-          key: gb-old-cli-v0.5.33-v0.5.27-${{ hashFiles('tests/functional/Dockerfile') }}
+          key: gb-old-cli-${{ steps.tags.outputs.tags }}-${{ hashFiles('tests/functional/Dockerfile') }}
+          restore-keys: gb-old-cli-
 
       # gluster-block-apid with ASan and UBSan, two minutes of fuzzing; a
       # host with 0.5.33 and one with 0.5.27 (test_mixed.py); a rolling
@@ -87,12 +93,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Release tags
+        id: tags
+        run: echo "tags=$(git tag --list 'v*' --no-contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -2 | xargs | tr ' ' -)" >> "$GITHUB_OUTPUT"
+
       - name: Cache the packages of the releases
         uses: actions/cache@v4
         with:
           path: |
             build/upgrade/pkgs/*/v*
-          key: gb-upgrade-pkgs-v0.5.33-v0.5.27-${{ hashFiles('tests/functional/Dockerfile', 'tests/upgrade/Dockerfile.*') }}
+          key: gb-upgrade-pkgs-${{ steps.tags.outputs.tags }}-${{ hashFiles('tests/functional/Dockerfile', 'tests/upgrade/Dockerfile.*') }}
 
       - name: Upgrade the packages
         run: tests/upgrade/packages.sh

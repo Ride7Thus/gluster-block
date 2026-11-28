@@ -7,7 +7,7 @@ gfapi_test_LDADD = $(GFAPI_LIBS)
 TESTS = compat/rpc-check.sh
 
 # a release adds its block.x here: tests/compat/rpc-check.py --snapshot X.Y.Z
-RPC_BASELINES = compat/rpc/block-v0.5.27.x compat/rpc/block-v0.5.33.x
+RPC_BASELINES = compat/rpc/block-v0.5.27.x compat/rpc/block-v0.5.33.x compat/rpc/block-v0.5.52.x
 
 FUNCTIONAL = functional/Dockerfile functional/run.sh functional/inside.sh \
              functional/setup.sh functional/targetcli-stub.py \

@@ -84,6 +84,9 @@ BuildRequires:    pkgconfig(libmicrohttpd)
 BuildRequires:    pkgconfig(gnutls)
 # apid speaks the local RPC of gluster-blockd of the same build
 Requires:         %{name} = %{version}-%{release}
+# the API it serves, info.version of docs/api/openapi.yaml: clients such as
+# cockpit-gluster-block require a minor version, not a package version
+Provides:         gluster-block-api(v1) = 1.3
 %{?systemd_requires}
 
 %description api
@@ -241,6 +244,16 @@ rm -rf ${RPM_BUILD_ROOT}
 %endif
 
 %changelog
+* Sat Nov 28 2026 Ride7Thus - 0.5.52
+- Add gluster-block-api subpackage: gluster-block-apid, HTTP API v1 on a
+  unix socket and optionally TLS
+- Add volumes and version <volname> commands, more fields in info --json
+- Run delete in background like create
+- Add Prometheus metrics of gluster-blockd, alert rules and a dashboard
+- Add hosts ... metrics to read the metrics files of every host
+- Do not create the metadata of a volume on commands other than create
+- Check the RPC compatibility with the releases, upgrade regression tests
+
 * Wed Nov 25 2026 Ride7Thus - 0.5.33
 - Add hosts command: host state, rebalance and maintenance of a volume
 - Add modify prio-path to move the active/optimized path of a block

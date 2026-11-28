@@ -21,7 +21,7 @@ export const SCENARIOS = {
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
-const VERSION = "0.5.34";
+const VERSION = "0.5.52";
 const CAPS = ["create", "create_ha", "create_prealloc", "create_auth", "delete", "delete_force",
               "modify", "modify_auth", "json", "replace", "modify_size", "create_ring_buffer",
               "create_load_balance", "modify_prio", "host_maintenance", "host_metrics"];

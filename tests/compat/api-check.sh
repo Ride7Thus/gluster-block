@@ -27,6 +27,16 @@ IMAGE=${OASDIFF_IMAGE:-tufin/oasdiff:latest}
 
 cd "$TOP"
 
+# gluster-block-api provides the API version clients require
+# (cockpit-gluster-block: gluster-block-api(v1) >= 1.x)
+API_VERSION=$(sed -n 's/^  version: "\(.*\)"$/\1/p' "$SPEC")
+PROVIDES=$(sed -n 's/^Provides: *gluster-block-api(v1) = //p' gluster-block.spec.in)
+if [ "$API_VERSION" != "$PROVIDES" ]; then
+	echo "api-check: $SPEC is $API_VERSION, gluster-block.spec.in provides"
+	echo "gluster-block-api(v1) = $PROVIDES: change both"
+	exit 1
+fi
+
 REF=${1:-}
 if [ -z "$REF" ]; then
 	for t in $(git tag --list 'v[0-9]*' --sort=-v:refname); do

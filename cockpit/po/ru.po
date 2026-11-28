@@ -874,8 +874,8 @@ msgstr "запись каждые $0 с"
 msgid "gluster-blockd on $0 is too old for metrics"
 msgstr "gluster-blockd на $0 слишком старый для метрик"
 
-msgid "It reports them from version 0.5.34 on."
-msgstr "Метрики есть начиная с версии 0.5.34."
+msgid "It reports them from version 0.5.52 on."
+msgstr "Метрики есть начиная с версии 0.5.52."
 
 msgid "$0 does not answer"
 msgstr "$0 не отвечает"

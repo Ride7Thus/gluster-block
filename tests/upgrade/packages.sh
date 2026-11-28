@@ -30,7 +30,9 @@ TOP=$(cd "$(dirname "$0")/../.." && pwd)
 ENGINE=${ENGINE:-$(command -v docker || command -v podman || true)}
 OUT=${GB_UPGRADE_OUT:-$TOP/build/upgrade}
 TARGETS=${GB_UPGRADE_TARGETS:-el9 deb12}
-FROM=${GB_UPGRADE_FROM:-$(git -C "$TOP" tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
+# the last two releases before this tree (a tag on HEAD is this tree)
+FROM=${GB_UPGRADE_FROM:-$(git -C "$TOP" tag --list 'v*' --no-contains HEAD |
+                          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
                           sort -V | tail -2 | xargs)}
 
 [ -n "$ENGINE" ] || { echo "packages.sh: docker or podman needed" >&2; exit 77; }

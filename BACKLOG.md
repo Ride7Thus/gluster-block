@@ -83,11 +83,21 @@ root through a block name like `x$(cmd)`. To do, in a branch of its own:
    (firewall), until the inter-node RPC is authenticated (later: TLS or a
    shared secret between the nodes).
 
-## Management API and Cockpit (branch `cockpit-plugin`)
+## Management API and Cockpit
 
-Plan: `cockpit/PLAN.md`. Later:
+Done in 0.5.52 (branch `cockpit-plugin`): gluster-block-apid with API v1,
+cockpit-gluster-block, metrics of gluster-blockd and of the hosts, the
+upgrade regression tests. Later:
 
 - Kubernetes: a CSI driver (controller on top of the HTTP API of
-  `gluster-block-apid`, node plugin doing the iSCSI login and multipath) or
-  an operator.
-- Debian/Ubuntu packages of `gluster-block-apid` and the Cockpit plugin.
+  `gluster-block-apid`: CreateVolume, DeleteVolume, ControllerExpandVolume,
+  GetCapacity, ListVolumes; node plugin doing the iSCSI login and
+  multipath) or an operator.
+- Debian/Ubuntu packages of `gluster-block-apid` and the Cockpit plugin
+  (apid needs libmicrohttpd and gnutls there, the plugin a .deb of
+  `cockpit/dist`).
+- API: long-poll of an operation (`GET .../operations/{id}?wait=30`)
+  instead of polling, and an `Idempotency-Key` header for retries of
+  changes that are not idempotent by their parameters.
+- Upgrade tests with tcmu-runner upgraded too (today it is a stub and only
+  checked not to be restarted).

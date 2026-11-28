@@ -184,6 +184,6 @@ host_maintenance: true
 # Description: the host returns its metrics files (tcmu-runner,
 #              gluster-blockd, LIO) for the blocks of a volume
 #
-# Since: 0.5.34
+# Since: 0.5.52
 ##
 host_metrics: true

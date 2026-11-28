@@ -15,8 +15,9 @@ Source0:        %{name}-%{version}.tar.xz
 BuildArch:      noarch
 
 Requires:       cockpit-bridge >= 264
-# the plugin talks to gluster-block-apid (API 1.x) on its unix socket
-Requires:       gluster-block-api >= 0.5.33
+# the plugin talks to gluster-block-apid on its unix socket: API v1, 1.3 or
+# later (host metrics)
+Requires:       gluster-block-api(v1) >= 1.3
 
 %description
 Cockpit plugin to manage gluster-block: the block devices on gluster
@@ -40,5 +41,8 @@ find %{buildroot}%{_datadir}/cockpit/gluster-block -name '*.map' -delete
 %{_datadir}/cockpit/gluster-block
 
 %changelog
-* Fri Nov 27 2026 Ride7Thus - @VERSION@
-- Read-only views: gluster volumes, block devices, hosts and paths, operations
+* Sat Nov 28 2026 Ride7Thus - 0.5.52
+- First release: gluster volumes, block devices, hosts and paths, operations
+- Create, resize and delete block devices with progress
+- Prio paths, rebalance and host maintenance
+- Metrics of every host and block

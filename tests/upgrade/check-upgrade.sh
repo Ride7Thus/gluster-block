@@ -11,7 +11,7 @@
 # Inside a systemd container of packages.sh: install the package of an
 # older release, start what a gluster node runs, upgrade to the package of
 # this tree as dnf or dpkg would, then check what the upgrade promises
-# (cockpit/PLAN.md section 10, README "Upgrades"):
+# (README "Upgrades"):
 #
 #   - gluster-block-target and tcmu-runner are not restarted or stopped
 #     (same InvocationID), no 'targetctl clear' or 'restore';
