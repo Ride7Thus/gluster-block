@@ -26,7 +26,9 @@
 set -e
 
 TOP=$(cd "$(dirname "$0")/../.." && pwd)
-ENGINE=${ENGINE:-$(command -v podman || command -v docker)}
+# docker first: rootless podman can not set the trusted.* xattrs of the
+# bricks even privileged (GitHub runners have both)
+ENGINE=${ENGINE:-$(command -v docker || command -v podman)}
 IMAGE=${GB_TEST_IMAGE:-gluster-block-functional}
 OUT=${GB_TEST_OUT:-$TOP/build/functional}
 

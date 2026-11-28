@@ -53,8 +53,12 @@ build_pkgs() { # target ref
 	fi
 	log "$target packages of $ref"
 	rm -rf "$dir" && mkdir -p "$dir"
+	# /src belongs to another uid; git 2.39 (Debian 12) does not pass -c
+	# safe.directory to the upload-pack of a local clone, so set it globally
+	# (the container is thrown away)
 	script='set -e
-		git -c safe.directory="*" clone -q /src /tmp/w
+		git config --global --add safe.directory "*"
+		git clone -q /src /tmp/w
 		cd /tmp/w
 		if [ "$REF" = HEAD ]; then
 			(cd /src && git -c safe.directory="*" ls-files -co --exclude-standard -z) |
