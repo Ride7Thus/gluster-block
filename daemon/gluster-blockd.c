@@ -24,8 +24,8 @@
 # include  "lru.h"
 # include  "block.h"
 # include  "block_svc.h"
-# include  "capabilities.h"
 # include  "version.h"
+# include  "block_common.h"     /* capabilities.h, the metrics collector */
 
 # define   GB_TGCLI_GLOBALS     "targetcli set "                               \
                                 "global auto_add_default_portal=false "        \
@@ -637,6 +637,11 @@ main (int argc, char **argv)
 
   initCache();
 
+  /* both processes count into it, so before the fork */
+  if (gbMetricsInit(PACKAGE_VERSION)) {
+    LOG("mgmt", GB_LOG_WARNING, "metrics are off");
+  }
+
   /* set signal */
   signal(SIGPIPE, SIG_IGN);
 
@@ -667,10 +672,14 @@ main (int argc, char **argv)
     signal(SIGTERM, onSigCliHandler);
     signal(SIGALRM, onSigCliHandler);
 
+    /* the file is written here, the server process only counts */
+    gbMetricsStart(gbConf->noRemoteRpc ? NULL : blockMetricsCollect);
+
     glusterBlockCliProcess();
 
     /* wait for server process to exit */
     waitpid(ctx.chpid, &wstatus, 0);
+    gbMetricsStop();
 
     glusterBlockCleanGlobals();
 

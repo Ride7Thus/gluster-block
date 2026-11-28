@@ -13,10 +13,12 @@ FUNCTIONAL = functional/Dockerfile functional/run.sh functional/inside.sh \
              functional/setup.sh functional/targetcli-stub.py \
              functional/gbtest.py functional/test_api.py \
              functional/test_api_write.py functional/test_api_tls.py \
-             functional/test_api_input.py functional/test_fuzz.py functional/lsan.supp
+             functional/test_api_input.py functional/test_fuzz.py functional/lsan.supp \
+             functional/test_metrics.py
 
 EXTRA_DIST = compat/rpc-check.sh compat/rpc-check.py $(RPC_BASELINES) \
-             compat/json/daemon.schema.json compat/api-check.sh $(FUNCTIONAL)
+             compat/json/daemon.schema.json compat/api-check.sh $(FUNCTIONAL) \
+             compat/monitoring-check.sh compat/monitoring/rules.test.yml
 
 DISTCLEANFILES = Makefile.in
 

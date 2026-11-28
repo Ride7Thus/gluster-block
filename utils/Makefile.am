@@ -1,8 +1,8 @@
 noinst_LTLIBRARIES = libgb.la
 
-libgb_la_SOURCES = common.c utils.c lru.c capabilities.c dyn-config.c
+libgb_la_SOURCES = common.c utils.c lru.c capabilities.c dyn-config.c metrics.c
 
-noinst_HEADERS = common.h utils.h lru.h list.h capabilities.h
+noinst_HEADERS = common.h utils.h lru.h list.h capabilities.h metrics.h
 
 libgb_la_CFLAGS = $(GFAPI_CFLAGS) $(TIRPC_CFLAGS)                              \
                   -DDATADIR=\"$(localstatedir)\"                               \

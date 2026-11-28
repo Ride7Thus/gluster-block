@@ -46,6 +46,10 @@ jobs:
           GB_FUZZ_SEC: "120"
         run: tests/functional/run.sh
 
+      # alerts, dashboard, and the metrics files the daemons of the test wrote
+      - name: Monitoring files and metrics
+        run: tests/compat/monitoring-check.sh build/functional/metrics/*.prom
+
       # the plugin against what this gluster-block-apid really answers
       - name: Unit tests of the Cockpit plugin on the fixtures
         env:

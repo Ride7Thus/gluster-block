@@ -720,6 +720,27 @@ Grafana сразу (В5): `extras/monitoring/gluster-block-dashboard.json`:
      операцию одинаково; Playwright `hosts.spec.mjs`, 19 прогонов.
 6. `daemon: Prometheus metrics of gluster-blockd` — экспортёр (§5), правила
    алертов, Grafana-дашборд, `docs/monitoring.md`.
+   **Сделано (2026-11-28):**
+   - демон — два процесса (cli и server после fork): реестр в общей памяти
+     (mmap до fork, robust pshared mutex, таблица серий с открытой адресацией,
+     до 16384 серий), файл пишет поток в cli-процессе; без `GB_METRICS_FILE`
+     ничего не считается;
+   - метрики §5.1–5.4 как в плане, плюс `metrics_collect_duration_seconds`;
+     `op` запросов — имя RPC-процедуры (`create`, `create_v2`, `delete_async`),
+     `source` cli/remote; удалённые вызовы ok/error/rpc_error/unreachable;
+   - состояние томов и блоков: свои glfs-объекты коллектора между чтениями
+     (новый — секунды), том без блоков проверяется раз в 4 чтения; «этот
+     хост» — по адресам интерфейсов (getifaddrs); нужен glusterd на хосте;
+   - `extras/monitoring/`: 15 алертов, пример prometheus.yml, дашборд
+     Grafana (обзор, запросы и операции, состояние блоков по хостам, ссылка
+     на дашборд tcmu-runner); ставятся в `/usr/share/gluster-block/monitoring/`
+     (RPM и deb);
+   - проверки: `tests/functional/test_metrics.py` (строгий разбор формата,
+     счётчики create/delete на трёх хостах, состояние блока, отказ),
+     `tests/compat/monitoring-check.sh` в контейнерах: promtool check/test
+     rules (`tests/compat/monitoring/rules.test.yml`), check config, дашборд
+     только с существующими метриками, promtool check metrics на файлах
+     настоящего демона — шаг в `functional.yml`.
 7. `metrics: per host tcmu-runner and gluster-blockd metrics` —
    `BLOCK_HOST_METRICS` + capability, `hosts ... metrics`, эндпоинт API,
    вкладка метрик в плагине, тест смешанного кластера (§7.3 п.5).

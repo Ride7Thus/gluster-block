@@ -29,6 +29,7 @@
 # include  <inttypes.h>
 
 # include  "list.h"
+# include  "metrics.h"
 
 # define  GB_LOGROTATE_PATH      "/etc/logrotate.d/gluster-block"
 # define  GB_LOGDIR_DEF          DATADIR "/log/gluster-block"
@@ -271,6 +272,7 @@ extern struct gbConf *gbConf;
                   "volume %s failed[%s]", GB_METADIR, volume,           \
                   strerror(errno));                                     \
               UNLOCK(lock);                                             \
+              gbMetricsMetaError(volume, "write");                      \
               ret = -1;                                                 \
               goto label;                                               \
             }                                                           \
@@ -284,6 +286,7 @@ extern struct gbConf *gbConf;
                   "volume %s failed[%s]", fname, volume,                \
                   strerror(errno));                                     \
               UNLOCK(lock);                                             \
+              gbMetricsMetaError(volume, "write");                      \
               ret = -1;                                                 \
               goto label;                                               \
             }                                                           \
@@ -308,11 +311,13 @@ extern struct gbConf *gbConf;
                   "volume %s failed[%s]", fname, volume,                \
                   strerror(errno));                                     \
               UNLOCK(lock);                                             \
+              gbMetricsMetaError(volume, "write");                      \
               ret = -1;                                                 \
               goto label;                                               \
             }                                                           \
             UNLOCK(lock);                                               \
             if (ret) {                                                  \
+              gbMetricsMetaError(volume, "write");                      \
               goto label;                                               \
             }                                                           \
           } while (0)
@@ -349,6 +354,7 @@ extern struct gbConf *gbConf;
                 LOG("mgmt", GB_LOG_DEBUG, "command: %s", cmd);           \
               }                                                          \
             }                                                            \
+            double _gbm_start_ = gbMetricsNow();                         \
             _fp_ = popen(cmd, "r");                                      \
             snprintf(_tmp_, 1024, "%s/%s", vol?vol:"", blk->block_name); \
             if (_fp_) {                                                  \
@@ -372,6 +378,10 @@ extern struct gbConf *gbConf;
                   "popen(): for %s executing command %s failed(%s)",   \
                   _tmp_, cmd, strerror(errno));                          \
             }                                                          \
+            gbMetricInc(GB_M_TARGETCLI_RUNS, _fp_ && !sr->exit ?       \
+                        "result=\"ok\"" : "result=\"fail\"", 1);       \
+            gbMetricObserve(GB_M_TARGETCLI_DURATION, "",               \
+                            gbMetricsNow() - _gbm_start_);             \
             /* Filter password from targetcli output when writing to log */ \
             if (gbConf->logLevel >= GB_LOG_DEBUG) {                      \
               if ((opt == CREATE_SRV || opt == MODIFY_SRV)) {            \
@@ -407,7 +417,9 @@ extern struct gbConf *gbConf;
 
 # define GB_RPC_CALL(op, blk, reply, rqstp, ret)                    \
         do {                                                        \
+          double _gbm_start_ = gbMetricsNow();                      \
           blockResponse *resp = block_##op##_1_svc_st(blk, rqstp);  \
+          gbMetricsRequest(#op, _gbm_start_, resp ? resp->exit : -1); \
           if (resp) {                                               \
             memcpy(reply, resp, sizeof(*reply));                    \
             GB_FREE(resp);                                          \

@@ -31,6 +31,7 @@ glusterBlockVolumeNew(char *volume, int *errCode, char **errMsg)
                  strerror(*errCode));
     LOG("gfapi", GB_LOG_ERROR, "glfs_new(%s) from %s failed[%s]", volume,
         gbConf->volServer, strerror(*errCode));
+    gbMetricsVolumeInc(GB_M_GLFS_INIT_ERRORS, volume);
     return NULL;
   }
 
@@ -74,6 +75,7 @@ glusterBlockVolumeNew(char *volume, int *errCode, char **errMsg)
 
  out:
   glfs_fini(glfs);
+  gbMetricsVolumeInc(GB_M_GLFS_INIT_ERRORS, volume);
 
   return NULL;
 }
@@ -86,8 +88,10 @@ glusterBlockVolumeInit(char *volume, int *errCode, char **errMsg)
 
   glfs = queryCache(volume);
   if (glfs) {
+    gbMetricsCache("hit");
     return glfs;
   }
+  gbMetricsCache("miss");
 
   glfs = glusterBlockVolumeNew(volume, errCode, errMsg);
   if (!glfs) {

@@ -2,6 +2,12 @@ EXTRA_DIST = replace-node.sh wait-for-bricks.sh upgrade_activities.sh           
 			 make_rpms.sh make_debs.sh install_deps.sh                          \
 			 gluster-block.logrotate
 
+# alerts, a Prometheus example and the Grafana dashboard (docs/monitoring.md)
+monitoringdir = $(datadir)/gluster-block/monitoring
+dist_monitoring_DATA = monitoring/gluster-block.rules.yml                     \
+                       monitoring/prometheus.yml                              \
+                       monitoring/gluster-block-dashboard.json
+
 DISTCLEANFILES = Makefile.in
 
 CLEANFILES = *~

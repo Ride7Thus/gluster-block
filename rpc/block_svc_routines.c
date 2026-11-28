@@ -280,6 +280,9 @@ glusterBlockCallRPC_1(char *host, void *cobj,
   gbCapResp *obj = NULL;
   blockCreate cblk_v1 = {{0},};
   blockCreate2 *cblk_v2 = NULL;
+  /* for the metrics: how far the call got */
+  const char *mresult = "unreachable";
+  bool answered = false;
 
 
   *rpc_sent = FALSE;
@@ -294,6 +297,7 @@ glusterBlockCallRPC_1(char *host, void *cobj,
         clnt_spcreateerror("client create failed"), host);
     goto out;
   }
+  mresult = "rpc_error";
 
   switch(opt) {
   case CREATE_SRV:
@@ -398,6 +402,8 @@ glusterBlockCallRPC_1(char *host, void *cobj,
       break;
   }
   ret = -1;
+  answered = true;
+  mresult = reply.exit ? "error" : "ok";
 
   if (opt != VERSION_SRV) {
     if (GB_STRDUP(*out, reply.out) < 0) {
@@ -422,6 +428,20 @@ glusterBlockCallRPC_1(char *host, void *cobj,
   ret = reply.exit;
 
  out:
+  /* operations that never call another host are not counted */
+  if (*rpc_sent || !answered) {
+    char peer[300];
+    char labels[400];
+
+    if (!*rpc_sent && clnt) {
+      mresult = NULL;
+    }
+    if (mresult) {
+      snprintf(labels, sizeof(labels), "peer=\"%s\",result=\"%s\"",
+               gbMetricsLabel(host, peer, sizeof(peer)), mresult);
+      gbMetricInc(GB_M_REMOTE_CALLS, labels, 1);
+    }
+  }
   if (clnt) {
     if (reply.out && !clnt_freeres(clnt, (xdrproc_t)xdr_blockResponse,
                                    (char *)&reply)) {

@@ -1,0 +1,173 @@
+# Copyright (c) 2026 gluster-block contributors
+# This file is part of gluster-block, licensed GPL-2.0-only OR LGPL-3.0-or-later.
+#
+# Prometheus alerts on the metrics of gluster-blockd (GB_METRICS_FILE, read
+# by the textfile collector of node_exporter). See docs/monitoring.md.
+# Checked in CI: promtool check rules, promtool test rules
+# (tests/compat/monitoring/rules.test.yml).
+
+groups:
+  - name: gluster-block
+    rules:
+
+      # --- the daemons -----------------------------------------------------
+
+      # the file goes away when gluster-blockd stops
+      - alert: GlusterBlockDaemonDown
+        expr: max_over_time(gluster_block_info[1h]) unless gluster_block_info
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "gluster-blockd on {{ $labels.instance }} stopped"
+          description: >-
+            Its metrics file is gone. Block devices keep working (the daemon is
+            not in the I/O path), but nothing can be created, changed or failed
+            over through this host: systemctl status gluster-blockd
+
+      - alert: GlusterBlockMetricsStale
+        expr: time() - gluster_block_metrics_timestamp_seconds > 180
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "metrics of gluster-blockd on {{ $labels.instance }} are old"
+          description: >-
+            The file was last written {{ $value | humanizeDuration }} ago: the
+            exporter of gluster-blockd hangs or can not write it.
+
+      - alert: GlusterBlockMetricsWriteErrors
+        expr: increase(gluster_block_metrics_write_errors_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "gluster-blockd on {{ $labels.instance }} can not write its metrics file"
+
+      - alert: GlusterBlockServiceDown
+        expr: gluster_block_service_up{service=~"tcmu-runner|glusterd|rpcbind"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} does not run on {{ $labels.instance }}"
+          description: >-
+            Without tcmu-runner the LUNs of this host do no I/O, without
+            glusterd and rpcbind gluster-blockd can not work.
+
+      - alert: GlusterBlockTargetInactive
+        expr: gluster_block_service_up{service="gluster-block-target"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "gluster-block-target.service is not active on {{ $labels.instance }}"
+          description: >-
+            Not restored after a reboot, or stopped: stopping it clears all LIO
+            configuration of the host.
+
+      # --- paths -----------------------------------------------------------
+
+      # summed over the hosts that report: a prio path on a host that is down
+      # counts as missing
+      - alert: GlusterBlockNoPrioPath
+        expr: sum by (volume, block) (gluster_block_block_prio) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "block {{ $labels.volume }}/{{ $labels.block }} has no prio path"
+          description: >-
+            No host that reports has its active/optimized path: initiators use
+            non-optimized paths. gluster-block hosts {{ $labels.volume }} rebalance
+
+      - alert: GlusterBlockPeerUnreachable
+        expr: gluster_block_peer_up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} can not reach gluster-blockd of {{ $labels.peer }}"
+          description: >-
+            Port 24010 of {{ $labels.peer }} does not answer for volume
+            {{ $labels.volume }}: changes of blocks on that host fail.
+
+      - alert: GlusterBlockTpgDisabled
+        expr: >-
+          gluster_block_block_tpg_enabled == 0
+          unless on (instance, volume) gluster_block_host_maintenance{state!="NONE"}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "path of {{ $labels.volume }}/{{ $labels.block }} on {{ $labels.instance }} is disabled"
+          description: >-
+            The TPG of this host is disabled although the host is not in
+            maintenance: the block has one path less.
+
+      - alert: GlusterBlockBackstoreNotLoaded
+        expr: gluster_block_block_loaded == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.volume }}/{{ $labels.block }} is not loaded in tcmu-runner on {{ $labels.instance }}"
+          description: "gluster-block reload {{ $labels.volume }}/{{ $labels.block }}"
+
+      - alert: GlusterBlockHostsFailed
+        expr: max by (volume, block) (gluster_block_block_hosts_failed) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} hosts of {{ $labels.volume }}/{{ $labels.block }} failed in its metadata"
+          description: >-
+            gluster-block info {{ $labels.volume }}/{{ $labels.block }} shows
+            which; reload or replace them.
+
+      # --- maintenance -----------------------------------------------------
+
+      - alert: GlusterBlockMaintenanceStuck
+        expr: gluster_block_host_maintenance{state=~"ENTERING|LEAVING"} == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} is {{ $labels.state }} maintenance of {{ $labels.volume }} for 30 minutes"
+          description: >-
+            A start that waited for idle I/O in vain leaves the host ENTERING:
+            run maintenance start again or stop it.
+
+      - alert: GlusterBlockMaintenanceLong
+        expr: gluster_block_host_maintenance{state="MAINTENANCE"} == 1
+        for: 12h
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $labels.instance }} is in maintenance of {{ $labels.volume }} for 12 hours"
+          description: "Its blocks have one path less until: gluster-block hosts {{ $labels.volume }} <host> maintenance stop"
+
+      # --- operations ------------------------------------------------------
+
+      - alert: GlusterBlockOperationsFailing
+        expr: sum by (instance, op) (increase(gluster_block_operations_total{result="fail"}[30m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.op }} failed on {{ $labels.instance }}"
+          description: "gluster-block status <volume> shows the error of the last operation."
+
+      - alert: GlusterBlockTargetcliFailing
+        expr: increase(gluster_block_targetcli_runs_total{result="fail"}[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "targetcli fails on {{ $labels.instance }}"
+          description: "See /var/log/gluster-block/gluster-blockd.log and gluster-block-configshell.log."
+
+      - alert: GlusterBlockMetadataErrors
+        expr: increase(gluster_block_meta_errors_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "metadata of volume {{ $labels.volume }} can not be {{ $labels.op }} on {{ $labels.instance }}"
+          description: "Check the volume: gluster volume status {{ $labels.volume }}; gluster volume heal {{ $labels.volume }} info"

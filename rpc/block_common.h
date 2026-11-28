@@ -198,6 +198,12 @@ int glusterBlockCallRPC_1(char *host, void *cobj, operations opt,
 
 int blockHostReachable(const char *addr, char *err, size_t len);
 
+/* the names of the started gluster volumes */
+int blockVolumesStarted(char ***names, size_t *count);
+
+/* the exporter of gluster-blockd: state of the volumes and blocks here */
+void blockMetricsCollect(void);
+
 bool blockConfigfsTpgHasPortal(const char *tpgdir, const char *host);
 
 void *glusterBlockCreateRemote(void *data);

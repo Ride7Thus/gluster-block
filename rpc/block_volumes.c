@@ -167,6 +167,43 @@ gbVolumesParse(char *text, gbVolume **out, size_t *count)
 }
 
 
+/* the names of the started gluster volumes (for the metrics) */
+int
+blockVolumesStarted(char ***names, size_t *count)
+{
+  gbVolume *vols = NULL;
+  size_t n = 0, i;
+  char *text;
+  int status;
+
+
+  *names = NULL;
+  *count = 0;
+  text = gbVolumesRun(GB_GLUSTER_VOLINFO, &status);
+  if (!text || status) {
+    GB_FREE(text);
+    return -1;
+  }
+  if (gbVolumesParse(text, &vols, &n)) {
+    GB_FREE(text);
+    return -1;
+  }
+  GB_FREE(text);
+
+  for (i = 0; i < n; i++) {
+    if (strcmp(vols[i].status, "Started") ||
+        GB_REALLOC_N(*names, *count + 1) < 0) {
+      continue;
+    }
+    if (GB_STRDUP((*names)[*count], vols[i].name) >= 0) {
+      (*count)++;
+    }
+  }
+  gbVolumesFree(vols, n);
+  return 0;
+}
+
+
 /* does the started volume host blocks, without creating anything on it */
 static void
 gbVolumeProbe(gbVolume *v)

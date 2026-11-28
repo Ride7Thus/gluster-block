@@ -648,6 +648,23 @@ connections of one client and closes idle ones after 60 seconds.
 <b>NOTE:</b> the inter-node RPC of gluster-blockd (TCP 24010) has no
 authentication; let only the nodes of the cluster reach it (see BACKLOG.md).
 
+### Monitoring
+
+gluster-blockd writes Prometheus metrics to a file for the textfile
+collector of node_exporter, like tcmu-runner: requests and their time, long
+operations, calls to the other hosts, targetcli runs, waits for the metadata
+lock, the services of the host, and the state of the blocks it exports
+(prio path, TPG, backstore, initiators, failed hosts, maintenance, peers
+that answer). Set the file in `/etc/sysconfig/gluster-blockd` and restart
+the daemon (the initiators are not disturbed):
+<pre>
+GB_METRICS_FILE="/var/lib/node_exporter/textfile_collector/gluster_block.prom"
+</pre>
+
+Alert rules, a Prometheus example and a Grafana dashboard are in
+`/usr/share/gluster-block/monitoring/`; all metrics, the alerts and how to set
+it up are in [docs/monitoring.md](docs/monitoring.md).
+
 ### Cockpit plugin
 
 `cockpit-gluster-block` (EL, noarch) adds "Gluster Block" to Cockpit: the

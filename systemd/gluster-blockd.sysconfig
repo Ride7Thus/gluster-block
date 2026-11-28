@@ -36,5 +36,16 @@
 #GB_MAINT_IO_IDLE_SEC=10
 #GB_MAINT_IO_WAIT_SEC=120
 
+# Metrics of gluster-blockd in the Prometheus text format, for the textfile
+# collector of node_exporter: requests, long operations, calls to the other
+# hosts, targetcli, the metadata lock, and the state of the volumes and
+# blocks on this host (see docs/monitoring.md). Empty: no metrics. The file
+# is rewritten every GB_METRICS_INTERVAL seconds and removed when the daemon
+# stops; the state of the volumes and blocks is read every
+# GB_METRICS_META_INTERVAL seconds (restart the daemon after a change).
+#GB_METRICS_FILE="/var/lib/node_exporter/textfile_collector/gluster_block.prom"
+#GB_METRICS_INTERVAL=15
+#GB_METRICS_META_INTERVAL=60
+
 # Expert use only, just incase if we have any extra args to pass for daemon
 #GB_EXTRA_ARGS=""

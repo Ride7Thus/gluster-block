@@ -24,7 +24,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from gbtest import (HOSTS, api, check_api, check_daemon, cli, record, sh,  # noqa: E402
+from gbtest import (HOSTS, OUT, api, check_api, check_daemon, cli, record, sh,  # noqa: E402
                     wait_operation)
 
 VOL = "rv"
@@ -310,18 +310,18 @@ class ApiReadTest(unittest.TestCase):
 
     def test_90_daemon_down(self):
         # host 1 only: its gluster-blockd is the one in the network namespace of pid 1
-        sh("for p in $(pgrep -x gluster-blockd); do "
-           "[ \"$(readlink /proc/$p/ns/net)\" = \"$(readlink /proc/1/ns/net)\" ] && kill $p; done")
-        time.sleep(2)
+        p = sh("host1_blockd_stop")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        # a stopped daemon publishes no stale metrics
+        self.assertFalse(os.path.exists(os.path.join(OUT, "metrics", "host1.prom")))
         try:
             doc = self.get("/healthz", status=503, fixture="error-daemon-unavailable")
             self.assertEqual(doc["error"]["code"], "daemon_unavailable")
             doc = self.get("/api/v1/volumes/%s/blocks" % VOL, status=503)
             self.assertEqual(doc["error"]["code"], "daemon_unavailable")
         finally:
-            sh("gluster-blockd --log-level DEBUG > /dev/null 2>&1 & "
-               "for i in $(seq 1 30); do [ -S /var/run/gluster-blockd.socket ] && "
-               "ss -ltn | grep -q ':24010 ' && break; sleep 1; done")
+            p = sh("host1_blockd")
+            self.assertEqual(p.returncode, 0, p.stdout)
         time.sleep(1)
         self.get("/healthz", schema="Health")
 

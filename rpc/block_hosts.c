@@ -30,6 +30,8 @@
 # include  <stdarg.h>
 # include  <sys/socket.h>
 # include  <netinet/in.h>
+# include  <arpa/inet.h>
+# include  <ifaddrs.h>
 
 # include  "config.h"
 # include  "block_common.h"
@@ -70,6 +72,7 @@ typedef struct gbHostBlock {
   char   meta[32];       /* status of the host in the block metadata */
   bool   exported;       /* the metadata says the host exports it */
   bool   prio;           /* the host is the prio path of the block */
+  size_t size;           /* bytes, from the metadata */
 
   bool   reported;       /* the host answered for this block */
   bool   backstore;      /* tcmu backstore loaded */
@@ -649,6 +652,7 @@ gbHostsAddBlock(gbHosts *hs, const char *name, MetaInfo *info)
     GB_STRCPYSTATIC(b->meta, info->list[i]->status);
     b->exported = blockhostIsValid(info->list[i]->status);
     b->prio = info->prio_path[0] && !strcmp(info->prio_path, h->addr);
+    b->size = info->size;
     snprintf(b->alua, sizeof(b->alua), "-");
   }
 
@@ -1625,4 +1629,379 @@ block_hosts_cli_1_svc(blockHostsCli *blk, blockResponse *reply,
 
   GB_RPC_CALL(hosts_cli, blk, reply, rqstp, ret);
   return ret;
+}
+
+
+/* ---------------------------------------------------------------------- */
+/* metrics: the state of the volumes and blocks on this host              */
+
+typedef struct gbPeer {
+  char    addr[255];
+  char  **volumes;
+  size_t  nvolumes;
+} gbPeer;
+
+
+typedef struct gbLocalAddrs {
+  char   (*addr)[INET6_ADDRSTRLEN];
+  size_t   n;
+} gbLocalAddrs;
+
+
+static void
+gbLocalAddrsGet(gbLocalAddrs *la)
+{
+  struct ifaddrs *ifs = NULL, *i;
+  char buf[INET6_ADDRSTRLEN];
+  const void *a;
+
+
+  la->addr = NULL;
+  la->n = 0;
+  if (getifaddrs(&ifs)) {
+    return;
+  }
+  for (i = ifs; i; i = i->ifa_next) {
+    if (!i->ifa_addr) {
+      continue;
+    }
+    if (i->ifa_addr->sa_family == AF_INET) {
+      a = &((struct sockaddr_in *)i->ifa_addr)->sin_addr;
+    } else if (i->ifa_addr->sa_family == AF_INET6) {
+      a = &((struct sockaddr_in6 *)i->ifa_addr)->sin6_addr;
+    } else {
+      continue;
+    }
+    if (!inet_ntop(i->ifa_addr->sa_family, a, buf, sizeof(buf)) ||
+        GB_REALLOC_N(la->addr, la->n + 1) < 0) {
+      continue;
+    }
+    GB_STRCPYSTATIC(la->addr[la->n], buf);
+    la->n++;
+  }
+  freeifaddrs(ifs);
+}
+
+
+static bool
+gbLocalAddrsHas(gbLocalAddrs *la, const char *addr)
+{
+  size_t i;
+
+  for (i = 0; i < la->n; i++) {
+    if (!strcmp(la->addr[i], addr)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+
+static void
+gbPeerAdd(gbPeer **peers, size_t *n, const char *addr, const char *volume)
+{
+  gbPeer *p = NULL;
+  size_t i;
+
+
+  for (i = 0; i < *n; i++) {
+    if (!strcmp((*peers)[i].addr, addr)) {
+      p = &(*peers)[i];
+      break;
+    }
+  }
+  if (!p) {
+    if (GB_REALLOC_N(*peers, *n + 1) < 0) {
+      return;
+    }
+    p = &(*peers)[(*n)++];
+    memset(p, 0, sizeof(*p));
+    GB_STRCPYSTATIC(p->addr, addr);
+  }
+  if (GB_REALLOC_N(p->volumes, p->nvolumes + 1) < 0) {
+    return;
+  }
+  if (GB_STRDUP(p->volumes[p->nvolumes], volume) >= 0) {
+    p->nvolumes++;
+  }
+}
+
+
+/* "a,b,c" -> 3, "-" -> 0 */
+static size_t
+gbCountList(const char *s)
+{
+  size_t n = 1;
+
+  if (!s || !*s || !strcmp(s, "-")) {
+    return 0;
+  }
+  for (; *s; s++) {
+    n += *s == ',';
+  }
+  return n;
+}
+
+
+/* the blocks of @volume on this host (@h) into the metrics */
+static void
+gbMetricsVolume(const char *volume, struct glfs *glfs, gbHosts *hs, gbHost *h)
+{
+  char vol[300], blk[300], st[64], labels[1024];
+  char state[32] = {0};
+  size_t i, j, k, nprio = 0;
+
+
+  gbMetricsLabel(volume, vol, sizeof(vol));
+
+  blockHostStateGet(glfs, h->addr, state, sizeof(state));
+  snprintf(labels, sizeof(labels), "volume=\"%s\",state=\"%s\"", vol,
+           gbMetricsLabel(state[0] ? state : "NONE", st, sizeof(st)));
+  gbMetricSet(GB_M_HOST_MAINTENANCE, labels, 1);
+
+  snprintf(labels, sizeof(labels), "volume=\"%s\"", vol);
+  gbMetricSet(GB_M_BLOCKS, labels, h->nblocks);
+
+  for (i = 0; i < h->nblocks; i++) {
+    gbHostBlock *b = &h->blocks[i];
+    char *out = NULL;
+    char gbid[UUID_BUF_SIZE] = {0};
+    char alua[64] = "-";
+    char sessions[1024] = "-";
+    int backstore = 0, enabled = 0;
+    size_t tpg = 0, cmds = 0, rmb = 0, wmb = 0;
+    size_t ha = 0, failed = 0;
+
+    /* the hosts of the block as the metadata has them */
+    for (j = 0; j < hs->nhosts; j++) {
+      for (k = 0; k < hs->hosts[j].nblocks; k++) {
+        gbHostBlock *o = &hs->hosts[j].blocks[k];
+
+        if (strcmp(o->name, b->name)) {
+          continue;
+        }
+        ha += o->exported;
+        failed += strstr(o->meta, "FAIL") != NULL;
+      }
+    }
+
+    gbMetricsLabel(b->name, blk, sizeof(blk));
+    snprintf(labels, sizeof(labels), "volume=\"%s\",block=\"%s\",gbid=\"%s\","
+             "ha=\"%zu\"", vol, blk, b->gbid, ha);
+    gbMetricSet(GB_M_BLOCK_INFO, labels, 1);
+    snprintf(labels, sizeof(labels), "volume=\"%s\",block=\"%s\",state=\"%s\"",
+             vol, blk, gbMetricsLabel(b->meta, st, sizeof(st)));
+    gbMetricSet(GB_M_BLOCK_META_STATE, labels, 1);
+
+    snprintf(labels, sizeof(labels), "volume=\"%s\",block=\"%s\"", vol, blk);
+    gbMetricSet(GB_M_BLOCK_SIZE, labels, (double)b->size);
+    gbMetricSet(GB_M_BLOCK_HOSTS_FAILED, labels, failed);
+
+    /* what configfs of this host has: the same reading as 'hosts' */
+    if (!gbHostStatusBlock(h->addr, b->name, b->gbid, &out) && out &&
+        sscanf(out, "BLOCK %37s backstore=%d tpg=%zu enabled=%d alua=%63s "
+               "cmds=%zu rmb=%zu wmb=%zu sessions=%1023s", gbid, &backstore,
+               &tpg, &enabled, alua, &cmds, &rmb, &wmb, sessions) == 9) {
+      bool ao = !strcmp(alua, "ao");
+
+      nprio += ao;
+      gbMetricSet(GB_M_BLOCK_PRIO, labels, ao);
+      gbMetricSet(GB_M_BLOCK_TPG_ENABLED, labels, enabled);
+      gbMetricSet(GB_M_BLOCK_LOADED, labels, backstore);
+      gbMetricSet(GB_M_BLOCK_SESSIONS, labels, gbCountList(sessions));
+    }
+    free(out);
+  }
+
+  snprintf(labels, sizeof(labels), "volume=\"%s\"", vol);
+  gbMetricSet(GB_M_PRIO_PATHS, labels, nprio);
+}
+
+
+static void
+gbMetricsService(const char *service, const char *check)
+{
+  char labels[96];
+
+  snprintf(labels, sizeof(labels), "service=\"%s\"", service);
+  gbMetricSet(GB_M_SERVICE_UP, labels, gbRunner((char *)check) == 0);
+}
+
+
+/*
+ * The volumes the collector looks at, with their own glfs objects kept from
+ * one collection to the next: the cached ones are released by the LRU and
+ * a new one takes seconds. A volume without blocks is looked at again
+ * after 4 collections (4 minutes by default).
+ */
+# define  GB_MC_RECHECK_SEC  (4 * gbMetricsMetaInterval())
+
+typedef struct gbMcVolume {
+  char         name[256];
+  struct glfs *glfs;
+  bool         hosting;
+  time_t       checked;
+  bool         started;
+} gbMcVolume;
+
+static gbMcVolume *gbMcVolumes;
+static size_t gbMcCount;
+
+
+static gbMcVolume *
+gbMcVolumeGet(const char *name)
+{
+  size_t i;
+
+  for (i = 0; i < gbMcCount; i++) {
+    if (!strcmp(gbMcVolumes[i].name, name)) {
+      return &gbMcVolumes[i];
+    }
+  }
+  if (GB_REALLOC_N(gbMcVolumes, gbMcCount + 1) < 0) {
+    return NULL;
+  }
+  memset(&gbMcVolumes[gbMcCount], 0, sizeof(gbMcVolume));
+  GB_STRCPYSTATIC(gbMcVolumes[gbMcCount].name, name);
+  return &gbMcVolumes[gbMcCount++];
+}
+
+
+/* the glfs object of a volume with blocks, NULL when it has none (yet) */
+static struct glfs *
+gbMcVolumeOpen(gbMcVolume *v)
+{
+  struct glfs_fd *dfd;
+  int errCode = 0;
+  char *errMsg = NULL;
+  time_t now = time(NULL);
+
+
+  if (v->glfs) {
+    return v->glfs;
+  }
+  if (!v->hosting && v->checked && now - v->checked < GB_MC_RECHECK_SEC) {
+    return NULL;
+  }
+  v->checked = now;
+  v->glfs = glusterBlockVolumeInitPrivate(v->name, &errCode, &errMsg);
+  GB_FREE(errMsg);
+  if (!v->glfs) {
+    return NULL;
+  }
+  dfd = glfs_opendir(v->glfs, GB_METADIR);
+  v->hosting = dfd != NULL;
+  if (dfd) {
+    glfs_closedir(dfd);
+    return v->glfs;
+  }
+  glfs_fini(v->glfs);          /* no blocks, do not keep a client for it */
+  v->glfs = NULL;
+  return NULL;
+}
+
+
+static void
+gbMcVolumeClose(gbMcVolume *v)
+{
+  if (v->glfs) {
+    glfs_fini(v->glfs);
+    v->glfs = NULL;
+  }
+  v->hosting = false;
+  v->checked = 0;
+}
+
+
+void
+blockMetricsCollect(void)
+{
+  gbLocalAddrs la;
+  gbPeer *peers = NULL;
+  size_t npeers = 0;
+  char **volumes = NULL;
+  size_t nvolumes = 0;
+  size_t i, j;
+
+
+  gbMetricsService("tcmu-runner", GB_TCMU_RUNNING_CHECK);
+  gbMetricsService("gluster-block-target", GB_TARGET_ACTIVE_CHECK " 2> " DEVNULLPATH);
+  gbMetricsService("rpcbind", "pgrep -x rpcbind > " DEVNULLPATH);
+  gbMetricsService("glusterd", "pgrep -x glusterd > " DEVNULLPATH);
+
+  if (blockVolumesStarted(&volumes, &nvolumes)) {
+    return;
+  }
+  gbLocalAddrsGet(&la);
+
+  /* volumes that are gone or stopped: let their clients go */
+  for (i = 0; i < gbMcCount; i++) {
+    gbMcVolumes[i].started = false;
+    for (j = 0; j < nvolumes; j++) {
+      gbMcVolumes[i].started |= !strcmp(gbMcVolumes[i].name, volumes[j]);
+    }
+    if (!gbMcVolumes[i].started) {
+      gbMcVolumeClose(&gbMcVolumes[i]);
+    }
+  }
+
+  for (i = 0; i < nvolumes && !gbMetricsStopping(); i++) {
+    gbMcVolume *v = gbMcVolumeGet(volumes[i]);
+    struct glfs *glfs;
+    gbHosts hs = {0};
+    gbHost *me = NULL;
+    int errCode = 0;
+    char *errMsg = NULL;
+
+    if (!v || !(glfs = gbMcVolumeOpen(v))) {
+      continue;
+    }
+
+    hs.volume = volumes[i];
+    if (!gbHostsRead(glfs, volumes[i], &hs, &errCode, &errMsg)) {
+      for (j = 0; j < hs.nhosts; j++) {
+        if (!me && gbLocalAddrsHas(&la, hs.hosts[j].addr)) {
+          me = &hs.hosts[j];
+        }
+      }
+      if (me) {
+        gbMetricsVolume(volumes[i], glfs, &hs, me);
+        for (j = 0; j < hs.nhosts; j++) {
+          if (&hs.hosts[j] != me) {
+            gbPeerAdd(&peers, &npeers, hs.hosts[j].addr, volumes[i]);
+          }
+        }
+      }
+    } else {
+      gbMetricsMetaError(volumes[i], "read");
+      gbMcVolumeClose(v);      /* a new client next time */
+    }
+    GB_FREE(errMsg);
+    gbHostsFree(&hs);
+  }
+
+  /* each other host once, 3 s at most when it does not answer */
+  for (i = 0; i < npeers; i++) {
+    char err[256];
+    char peer[300], vol[300], labels[640];
+    int up = gbMetricsStopping() ? -1 : blockHostReachable(peers[i].addr, err, sizeof(err));
+
+    gbMetricsLabel(peers[i].addr, peer, sizeof(peer));
+    for (j = 0; j < peers[i].nvolumes; j++) {
+      snprintf(labels, sizeof(labels), "volume=\"%s\",peer=\"%s\"",
+               gbMetricsLabel(peers[i].volumes[j], vol, sizeof(vol)), peer);
+      if (up >= 0) {
+        gbMetricSet(GB_M_PEER_UP, labels, up);
+      }
+      GB_FREE(peers[i].volumes[j]);
+    }
+    GB_FREE(peers[i].volumes);
+  }
+  GB_FREE(peers);
+
+  for (i = 0; i < nvolumes; i++) {
+    GB_FREE(volumes[i]);
+  }
+  GB_FREE(volumes);
+  GB_FREE(la.addr);
 }

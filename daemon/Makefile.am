@@ -2,7 +2,7 @@ sbin_PROGRAMS = gluster-blockd
 
 gluster_blockd_SOURCES = gluster-blockd.c
 
-gluster_blockd_CFLAGS = $(GFAPI_CFLAGS) $(TIRPC_CFLAGS)                        \
+gluster_blockd_CFLAGS = $(GFAPI_CFLAGS) $(TIRPC_CFLAGS) $(JSONC_CFLAGS)        \
                         -DDATADIR=\"$(localstatedir)\"                         \
                         -I$(top_builddir)/ -I$(top_srcdir)/utils/              \
                         -I$(top_srcdir)/rpc -I$(top_builddir)/rpc/rpcl

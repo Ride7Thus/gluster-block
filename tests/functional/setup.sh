@@ -109,7 +109,33 @@ host1() {
 	mkdir -p /tmp/cfg1 && mount -t tmpfs tmpfs /tmp/cfg1
 	mount --bind /tmp/cfg1 /sys/kernel/config
 	mkdir -p /sys/kernel/config/target/core /sys/kernel/config/target/iscsi
-	gluster-blockd --log-level DEBUG > "$OUT/blockd-1.out" 2>&1 &
+	host1_blockd
+}
+
+# the gluster-blockd processes of host 1: those in the network namespace of pid 1
+host1_blockd_pids() {
+	local p
+	for p in $(pgrep -x gluster-blockd); do
+		[ "$(readlink /proc/$p/ns/net)" = "$(readlink /proc/1/ns/net)" ] && echo $p
+	done
+}
+
+# stop gluster-blockd of host 1 and wait until it is gone (its lock file)
+host1_blockd_stop() {
+	local i
+	host1_blockd_pids | xargs -r kill
+	for i in $(seq 1 40); do
+		[ -z "$(host1_blockd_pids)" ] && return 0
+		sleep 0.5
+	done
+	die "gluster-blockd of host 1 does not stop"
+}
+
+# gluster-blockd of host 1, also to start it again after a test stopped it
+host1_blockd() {
+	mkdir -p "$OUT/metrics"
+	GB_METRICS_FILE="$OUT/metrics/host1.prom" GB_METRICS_INTERVAL=2 GB_METRICS_META_INTERVAL=5 \
+		gluster-blockd --log-level DEBUG >> "$OUT/blockd-1.out" 2>&1 &
 	wait_port "" 24010 || die "gluster-blockd of host 1"
 	for i in $(seq 1 20); do [ -S /var/run/gluster-blockd.socket ] && break; sleep 1; done
 }
@@ -154,6 +180,7 @@ hostn_start() {
 		mount --bind /run /var/run 2>/dev/null
 		rpcbind -w 2>/dev/null || rpcbind
 		echo \$\$ > /tmp/run$n/pid
+		export GB_METRICS_FILE=$OUT/metrics/host$n.prom GB_METRICS_INTERVAL=2 GB_METRICS_META_INTERVAL=5
 		exec gluster-blockd --log-level DEBUG" > "$OUT/blockd-$n.out" 2>&1 &)
 	wait_port $ns 24010 || die "gluster-blockd of host $n"
 }

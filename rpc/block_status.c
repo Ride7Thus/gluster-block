@@ -428,9 +428,9 @@ blockOpEnd(struct glfs_fd *lkfd, int errCode, const char *errMsg)
  * only callers do not wait at all. Short operations of other nodes are
  * still waited for, up to GB_LOCK_WAIT_SEC.
  */
-int
-glusterBlockMetaLock(struct glfs_fd *lkfd, const char *volume, bool readonly,
-                     int *errCode, char **errMsg)
+static int
+gbMetaLockWait(struct glfs_fd *lkfd, const char *volume, bool readonly,
+               int *errCode, char **errMsg)
 {
   struct flock lock = {0, };
   gbOpStatus st;
@@ -509,6 +509,30 @@ glusterBlockMetaLock(struct glfs_fd *lkfd, const char *volume, bool readonly,
   }
 
   return 0;
+}
+
+
+/* the lock with the metrics: how long it took, failures other than busy */
+int
+glusterBlockMetaLock(struct glfs_fd *lkfd, const char *volume, bool readonly,
+                     int *errCode, char **errMsg)
+{
+  double start = gbMetricsNow();
+  char vol[300];
+  char labels[340];
+  int ret;
+
+
+  ret = gbMetaLockWait(lkfd, volume, readonly, errCode, errMsg);
+  if (gbMetricsEnabled()) {
+    snprintf(labels, sizeof(labels), "volume=\"%s\"",
+             gbMetricsLabel(volume, vol, sizeof(vol)));
+    gbMetricObserve(GB_M_META_LOCK_WAIT, labels, gbMetricsNow() - start);
+    if (ret < 0 && *errCode != EBUSY) {
+      gbMetricsMetaError(volume, "lock");
+    }
+  }
+  return ret;
 }
 
 
@@ -763,12 +787,23 @@ gbAsyncWorker(void *data)
             sizeof(op->id) + 16];
   char id[sizeof(op->id)];
   int exitCode;
+  char mlabels[sizeof(op->op) + 32];
+  double mstart = gbMetricsNow();
 
+
+  snprintf(mlabels, sizeof(mlabels), "op=\"%s\"", op->op);
+  gbMetricAdd(GB_M_OPS_RUNNING, mlabels, 1);
 
   gbCurAsync = op;
   reply = op->fn(op->arg);
   gbCurAsync = NULL;
   exitCode = reply ? reply->exit : -1;
+
+  gbMetricAdd(GB_M_OPS_RUNNING, mlabels, -1);
+  gbMetricObserve(GB_M_OP_DURATION, mlabels, gbMetricsNow() - mstart);
+  snprintf(mlabels, sizeof(mlabels), "op=\"%s\",result=\"%s\"", op->op,
+           exitCode ? "fail" : "ok");
+  gbMetricInc(GB_M_OPS, mlabels, 1);
 
   /*
    * Once done is set @op belongs to the RPC thread (not released) or to the
