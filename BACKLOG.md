@@ -99,5 +99,11 @@ upgrade regression tests. Later:
 - API: long-poll of an operation (`GET .../operations/{id}?wait=30`)
   instead of polling, and an `Idempotency-Key` header for retries of
   changes that are not idempotent by their parameters.
+- Metrics: a reading of the volume state opens every started volume
+  without blocks again every 4 × `GB_METRICS_META_INTERVAL` (glfs_init and
+  glfs_fini, seconds each), so a cluster with many such volumes gets slow
+  readings (6 volumes: about a minute in the test cluster). Better: recheck
+  them much less often and mark a volume as hosting when this daemon creates
+  a block on it.
 - Upgrade tests with tcmu-runner upgraded too (today it is a stub and only
   checked not to be restarted).

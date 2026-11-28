@@ -42,6 +42,10 @@ for n in $(seq 2 "$GB_TEST_HOSTS"); do
 	done
 done
 
+# the container runs as root, the logs and fixtures are for the user that
+# started it (and the artifact upload of CI)
+chmod -R a+rX "$GB_TEST_OUT"
+
 if [ -n "${GB_TEST_SHELL:-}" ]; then
 	log "shell in the test cluster, exit to stop it"
 	bash -i

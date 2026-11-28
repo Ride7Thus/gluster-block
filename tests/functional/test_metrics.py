@@ -99,17 +99,34 @@ def read(host, timeout=30, want=None):
     """the families of host N, waiting until @want(families) is true"""
     path = os.path.join(METRICS, "host%d.prom" % host)
     end = time.time() + timeout
-    last = None
+    last = text = None
     while time.time() < end:
         try:
             with open(path) as f:
-                last = parse(f.read())
+                text = f.read()
+            last = parse(text)
             if not want or want(last):
                 return last
         except FileNotFoundError:
             pass
         time.sleep(1)
-    raise AssertionError("metrics of host %d: %s" % (host, "no file" if last is None else "not as wanted"))
+    if last is None:
+        raise AssertionError("metrics of host %d: no file" % host)
+    # what the reading of the volume state gave, to tell slow from broken
+    state = [line for line in text.splitlines()
+             if re.match(r"gluster_block_(metrics_collect|metrics_meta|meta_|block_info|blocks|"
+                         r"peer_up|host_maintenance)", line)]
+    raise AssertionError("metrics of host %d: not as wanted after %d s:\n%s"
+                         % (host, timeout, "\n".join(state)))
+
+
+def state_timeout(host):
+    """how long a change takes to show in the volume state of host N: the
+    reading running now may have started before it, the next one has to
+    finish. A reading opens every started volume without blocks again now
+    and then (glfs_init), on a slow runner that is about a minute."""
+    duration = value(read(host), "gluster_block_metrics_collect_duration_seconds")
+    return max(40, int(2 * duration) + 15)
 
 
 def value(families, name, **labels):
@@ -169,7 +186,7 @@ class TestMetrics(unittest.TestCase):
         def ready(f):
             return has(f, "gluster_block_block_info", volume=VOL, block=BLOCK)
 
-        f = read(1, timeout=40, want=ready)
+        f = read(1, timeout=state_timeout(1), want=ready)
         info = [ls for _, ls, _ in f["gluster_block_block_info"]["samples"] if ls.get("block") == BLOCK]
         self.assertEqual(info[0]["ha"], str(len(HOSTS)))
         self.assertRegex(info[0]["gbid"], r"^[0-9a-f-]{36}$")
@@ -185,7 +202,7 @@ class TestMetrics(unittest.TestCase):
 
     def test_40_delete(self):
         cli("--wait", "delete", "%s/%s" % (VOL, BLOCK), check=True)
-        f = read(1, timeout=40,
+        f = read(1, timeout=state_timeout(1),
                  want=lambda f: not has(f, "gluster_block_block_info", volume=VOL, block=BLOCK))
         self.assertGreater(value(f, "gluster_block_operations_total", op="delete", result="ok"), 0)
         self.assertFalse(has(f, "gluster_block_block_size_bytes", volume=VOL, block=BLOCK))
